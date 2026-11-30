@@ -43,6 +43,19 @@ Appli web d'inventaire : on importe la liste Excel des lots attendus, puis on po
 - Aucune migration : les ventes existantes sont lues telles quelles (les corrections de format déjà faites apparaissent dans « Étiquettes à remplacer »). Règles Firebase inchangées.
 - Tests : `node tests/formats.test.js` (règles : scénarios 1 à 10).
 
+### Plusieurs ventes et lots venus d'une autre vente
+
+- **Ventes** : nom, **référence** et date (facultatives) à l'import ; modifiables dans « Gérer les ventes » → « Modifier ». La date classe chaque vente en antérieure, du jour ou à venir (par rapport à aujourd'hui).
+- **Bandeau « Vente en cours »** au-dessus de la case de scan : nom, réf., date, lots, pointés, restants, %, anomalies ; « Changer de vente » (recherche par nom, réf. ou date). Chaque vente garde son pointage.
+- **Reconnaissance croisée** : les listings de toutes les ventes enregistrées sont indexés en mémoire à l'ouverture (lecture seule ; seules les ventes nouvelles ou réimportées sont relues). Au scan :
+  1. lot de la vente en cours → pointé normalement (vert) ;
+  2. lot d'une autre vente → alerte orange « LOT APPARTENANT À UNE AUTRE VENTE » : vente, réf., date, antérieure / à venir, n° de lot et 2e numéro, format, désignation (colonne « Désignation / Description… » si elle existe) ;
+  3. lot inconnu partout → rouge ;
+  4. numéro présent dans plusieurs ventes → toutes sont listées, aucune n'est choisie.
+  Un lot d'une autre vente n'est **jamais** pointé, ni ici ni dans l'autre vente ; il est noté dans les anomalies (« Lot d'une vente antérieure / à venir », « Lot présent dans plusieurs ventes », « Lot d'une autre vente »), sans doublon s'il est rescanné.
+- **Numéro exact** : l'écriture scannée est cherchée telle quelle (zéros initiaux compris) ; la même valeur écrite autrement n'est utilisée que si aucune écriture exacte n'existe, et c'est signalé. Si la vente en cours ne contient le numéro qu'avec une autre écriture alors qu'une autre vente le contient tel quel, rien n'est pointé. Les ventes sont reconnues par leur colonne de n° de lot et leur colonne « 2e numéro » choisies à l'import.
+- **Anomalies** : filtre par type (dont les catégories ci-dessus) et « Exporter Excel » de la liste affichée (vente correspondante, réf., date, antérieure / à venir, désignation).
+
 ### Saisies au clavier possibles
 
 | Exemple | Effet |

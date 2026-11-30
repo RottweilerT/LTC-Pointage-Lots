@@ -63,7 +63,7 @@ const Formats = (function () {
   const OPEN = new Set(['ouverte', 'attente']);
   const isOpen = a => !!a && OPEN.has(a.st);
   const ST_LABEL = { ouverte: 'Ouverte', attente: 'En attente', corrigee: 'Corrigée', conservee: 'Format d\'origine conservé', resolue: 'Résolue', annulee: 'Annulée' };
-  const TYPE_LABEL = { format: 'Format différent du listing', inconnu: 'Lot inconnu', conflit: 'Identifiants contradictoires', doublon: 'Lot déjà pointé', 'absent-listing': 'Absent du nouveau listing', ambigu: 'Numéro ambigu' };
+  const TYPE_LABEL = { format: 'Format différent du listing', inconnu: 'Lot inconnu', conflit: 'Identifiants contradictoires', doublon: 'Lot déjà pointé', 'absent-listing': 'Absent du nouveau listing', ambigu: 'Numéro ambigu', 'autre-vente': 'Lot d\'une autre vente' };
 
   /* Classement d'un scan. ids = numéros lus ; lookup(text) -> { found: [{part, rows}] } (index de la vente active).
      Retour : kind = unknown | conflict | ambiguous | already | mismatch | ok, avec les lignes et les formats. */
@@ -204,7 +204,51 @@ const Formats = (function () {
     };
   }
 
+  /* ===== Reconnaissance croisée entre ventes =====
+     Index de tous les listings enregistrés : numéro écrit tel quel (zéros initiaux compris) -> lots,
+     et valeur du numéro -> lots (utilisée seulement si aucune écriture exacte n'existe).
+     sales : [{ id, lots: [texte], alts: [texte] }]                                                      */
+  function crossBuild(sales) {
+    const exact = new Map(), num = new Map();
+    const add = (m, k, v) => { const a = m.get(k); if (a) a.push(v); else m.set(k, [v]); };
+    for (const s of sales) {
+      const cols = [s.lots || [], s.alts || []];
+      cols.forEach((arr, part) => arr.forEach((raw, r) => {
+        const t = String(raw ?? '').trim(); if (!t) return;
+        const hit = { inv: s.id, r, part };
+        add(exact, t, hit);
+        if (/^\d+$/.test(t)) add(num, Number(t), hit);
+      }));
+    }
+    return { exact, num };
+  }
+  /* Recherche d'un numéro scanné dans les autres ventes (exclude = vente en cours).
+     Écriture exacte d'abord ; sinon même valeur (ex. « 001254 » / « 1254 »), signalée byValue.
+     Un même lot trouvé par ses deux numéros n'apparaît qu'une fois ; chaque vente est listée à part. */
+  function crossFind(ix, text, exclude) {
+    const t = String(text ?? '').trim();
+    let hits = (ix.exact.get(t) || []).filter(h => h.inv !== exclude), byValue = false;
+    if (!hits.length && /^\d+$/.test(t)) { hits = (ix.num.get(Number(t)) || []).filter(h => h.inv !== exclude); byValue = hits.length > 0; }
+    const bySale = new Map();
+    for (const h of hits) {
+      if (!bySale.has(h.inv)) bySale.set(h.inv, new Map());
+      const rows = bySale.get(h.inv); if (!rows.has(h.r)) rows.set(h.r, h.part);
+    }
+    return { text: t, byValue, sales: [...bySale].map(([inv, rows]) => ({ inv, rows: [...rows].map(([r, part]) => ({ r, part })) })) };
+  }
+  // Vente antérieure / à venir / du jour, par rapport à la date du jour (AAAA-MM-JJ)
+  function saleWhen(date, today) {
+    const d = String(date || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return 'sans-date';
+    return d < today ? 'anterieure' : d > today ? 'a-venir' : 'du-jour';
+  }
+  const WHEN_LABEL = { anterieure: 'Vente antérieure', 'a-venir': 'Vente à venir', 'du-jour': 'Vente du jour', 'sans-date': 'Date non renseignée' };
+  // catégorie de l'anomalie : plusieurs ventes, sinon selon la date de la vente trouvée
+  function crossCat(whens) { return whens.length > 1 ? 'multiple' : whens[0] === 'anterieure' ? 'anterieure' : whens[0] === 'a-venir' ? 'a-venir' : 'autre'; }
+  const CROSS_KIND = { anterieure: 'Lot d\'une vente antérieure', 'a-venir': 'Lot d\'une vente à venir', multiple: 'Lot présent dans plusieurs ventes', autre: 'Lot d\'une autre vente' };
+
   return { normFmt, qtyOf, qtyValid, opLabel, opKey, labels, stats, totals, isOpen, ST_LABEL, TYPE_LABEL, classify, diffListing, importReport,
-    labelState, LABEL_ST, isScanEvent, sessionIndex, outOfCategory, sessionSummary };
+    labelState, LABEL_ST, isScanEvent, sessionIndex, outOfCategory, sessionSummary,
+    crossBuild, crossFind, saleWhen, WHEN_LABEL, crossCat, CROSS_KIND };
 })();
 if (typeof module !== 'undefined') module.exports = { Formats };

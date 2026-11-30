@@ -72,7 +72,7 @@ const Cloud = {
       d: JSON.stringify({ rows: h.rows || [], prevS: h.prevS || [], prevT: h.prevT || [], fp: h.fp || null, fn: h.fn || null, sc: h.sc || null, ano: h.ano || null, ref: h.ref || null, ap: h.ap || null, sid: h.sid, sk: h.sk, ss: h.ss, lr: h.lr, lp: h.lp, ln: h.ln }) };
   },
   histFrom(x) { let d = {}; try { d = JSON.parse(x.d || '{}'); } catch (e) {} return { id: x.id, inv: x.inv, seq: x.seq || 0, t: x.t, dev: x.dev, kind: x.kind, cmd: x.cmd, label: x.label, result: x.result, undone: !!x.undone, rows: d.rows || [], prevS: d.prevS || [], prevT: d.prevT || [], fp: d.fp || null, fn: d.fn || null, sc: d.sc || null, ano: d.ano || null, ref: d.ref || null, ap: d.ap || null, sid: d.sid, sk: d.sk, ss: d.ss, lr: d.lr, lp: d.lp, ln: d.ln }; },
-  invDoc(inv) { return { id: inv.id, name: inv.name, created: inv.created, closed: !!inv.closed, columns: inv.columns, lotCol: inv.lotCol, altCol: inv.altCol ?? null, fmtCol: inv.fmtCol ?? null, qtyCol: inv.qtyCol ?? null, date: inv.date || '', archived: !!inv.archived, count: inv.count, chunk: CHUNK }; },
+  invDoc(inv) { return { id: inv.id, name: inv.name, created: inv.created, closed: !!inv.closed, columns: inv.columns, lotCol: inv.lotCol, altCol: inv.altCol ?? null, fmtCol: inv.fmtCol ?? null, qtyCol: inv.qtyCol ?? null, date: inv.date || '', ref: inv.ref || '', lv: inv.lv || inv.created || 0, archived: !!inv.archived, count: inv.count, chunk: CHUNK }; },
   watchList(cb) {
     if (this.invUnsub) this.invUnsub();
     this.invUnsub = this.col('pt_inventaires').onSnapshot(s => cb(s.docs.map(d => d.data())), e => this.fail(e));
@@ -154,7 +154,7 @@ const Cloud = {
     this.unsubs.push(this.col('pt_inventaires').doc(id).onSnapshot(s => {
       if (!s.exists || !INV || INV.id !== id) return;
       const d = s.data(); let ch = false;
-      for (const k of ['closed', 'date', 'archived', 'name', 'fmtCol', 'qtyCol', 'count', 'columns']) if (JSON.stringify(d[k]) !== JSON.stringify(INV[k]) && d[k] !== undefined) { INV[k] = d[k]; ch = true; }
+      for (const k of ['closed', 'date', 'ref', 'lv', 'archived', 'name', 'fmtCol', 'qtyCol', 'count', 'columns']) if (JSON.stringify(d[k]) !== JSON.stringify(INV[k]) && d[k] !== undefined) { INV[k] = d[k]; ch = true; }
       if (ch) onRemote('pt_inventaires');
     }, () => {}));
     await Promise.all(ready);
@@ -235,6 +235,8 @@ async function loadInventory(id) {
   flashRows = new Set();
   settings.last = id; saveSettings();
   buildHead(); setupFmtFilter(); applyFilter(); renderAll();
+  const it = invList.find(i => i.id === INV.id); if (it && INV.lv && it.lv !== INV.lv) Object.assign(it, { lv: INV.lv, count: INV.count });
+  crossEnsure();   // index de toutes les ventes, pour reconnaître un lot venu d'une autre vente
   return true;
 }
 let POS = new Int32Array(0);
@@ -245,12 +247,12 @@ function makeIndex(inv, data) {
   return buildMultiIndex(data.lots, alt == null ? null : data.rows.map(r => String(r[alt] ?? '').trim()), [inv.columns[inv.lotCol], alt == null ? '' : inv.columns[alt]]);
 }
 
-function makeInventory(name, columns, rows, lotCol, altCol, fmtCol, qtyCol, date) {
+function makeInventory(name, columns, rows, lotCol, altCol, fmtCol, qtyCol, date, ref) {
   const id = 'inv' + uid();
   const keep = [], keptRows = [];
   const hasAlt = altCol != null && altCol >= 0;
   rows.forEach(r => { const l = String(r[lotCol] ?? '').trim() || (hasAlt ? String(r[altCol] ?? '').trim() : ''); if (l !== '') { keep.push(l); keptRows.push(r.map(v => String(v ?? ''))); } });
-  const inv = { id, name, created: Date.now(), closed: false, columns: columns.map(String), lotCol, altCol: altCol != null && altCol >= 0 ? altCol : null, fmtCol: fmtCol != null && fmtCol >= 0 ? fmtCol : null, qtyCol: qtyCol != null && qtyCol >= 0 ? qtyCol : null, date: date || '', archived: false, count: keep.length };
+  const inv = { id, name, created: Date.now(), closed: false, columns: columns.map(String), lotCol, altCol: altCol != null && altCol >= 0 ? altCol : null, fmtCol: fmtCol != null && fmtCol >= 0 ? fmtCol : null, qtyCol: qtyCol != null && qtyCol >= 0 ? qtyCol : null, date: date || '', ref: ref || '', lv: Date.now(), archived: false, count: keep.length };
   const data = { id, lots: keep, rows: keptRows };
   const st = newState(id, keep.length);
   const idx = makeIndex(inv, data);
@@ -259,8 +261,8 @@ function makeInventory(name, columns, rows, lotCol, altCol, fmtCol, qtyCol, date
   return { inv, data, st, hist: [h] };
 }
 
-async function createInventory(name, columns, rows, lotCol, altCol, fmtCol, qtyCol, date) {
-  const x = makeInventory(name, columns, rows, lotCol, altCol, fmtCol, qtyCol, date);
+async function createInventory(name, columns, rows, lotCol, altCol, fmtCol, qtyCol, date, ref) {
+  const x = makeInventory(name, columns, rows, lotCol, altCol, fmtCol, qtyCol, date, ref);
   const n = x.data.lots.length;
   try {
     if (MODE === 'cloud') { toast(`Envoi de ${n} lots vers la base…`); await Cloud.create(x.inv, x.data, x.st, x.hist); invList = invList.filter(i => i.id !== x.inv.id).concat([x.inv]); }
@@ -276,12 +278,13 @@ function refreshInvSelect(sel) {
   const all = invList.slice().sort((a, b) => b.created - a.created);
   const s = $('#invSel'), cur = sel || s.value;
   const list = all.filter(i => !i.archived || i.id === cur);
-  s.innerHTML = list.length ? list.map(i => `<option value="${esc(i.id)}">${esc(i.name)}${i.date ? ' · ' + esc(fmtDate(i.date)) : ''}${i.closed ? ' (clôturée)' : ''}${i.archived ? ' (archivée)' : ''}</option>`).join('') : '<option value="">Aucune vente</option>';
+  s.innerHTML = list.length ? list.map(i => `<option value="${esc(i.id)}">${esc(i.name)}${i.ref ? ' · réf. ' + esc(i.ref) : ''}${i.date ? ' · ' + esc(fmtDate(i.date)) : ''}${i.closed ? ' (clôturée)' : ''}${i.archived ? ' (archivée)' : ''}</option>`).join('') : '<option value="">Aucune vente</option>';
   if (cur && list.some(i => i.id === cur)) s.value = cur;
   return all.filter(i => !i.archived).length ? all.filter(i => !i.archived) : all;
 }
 async function refreshInvList(sel) {
   if (MODE === 'local') invList = Store.ok ? (await Store.all('inventories') || []) : Array.from(memFallback.inventories.values());
+  if (INV) crossSoon();
   return refreshInvSelect(sel);
 }
 

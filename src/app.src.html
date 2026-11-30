@@ -198,6 +198,26 @@ body.nosale .main { grid-template-columns: 1fr }
 .scanres.warn { border-color: var(--warn); background: var(--warn-soft) } .scanres.warn .srt { color: var(--warn) }
 .scanres.bad { border-color: var(--bad); background: var(--bad-soft) } .scanres.bad .srt { color: var(--bad) }
 .scanres.dup { border-color: var(--accent); background: var(--accent-soft) } .scanres.dup .srt { color: var(--accent) }
+.lastscan.unk { background: var(--bad-soft) } .lastscan.unk .lss { color: var(--bad) }
+/* vente en cours + lots d'autres ventes */
+.salebar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px 16px; align-items: center; padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); border: 1px solid var(--accent); margin-bottom: 10px }
+.salebar .sbid { display: flex; flex-direction: column; gap: 1px; min-width: 0 } .salebar .sbk { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--accent); font-weight: 700 }
+.salebar .sbn { font-size: 20px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.salebar .sbm { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; color: var(--muted); align-items: center }
+.salebar .sbnums { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--muted) } .salebar .sbnums b { color: var(--ink); font-size: 16px }
+.salebar .sbnums .ok b { color: var(--ok) } .salebar .sbnums .w b { color: var(--warn) } .salebar .sbchg { white-space: nowrap }
+.xw { font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 99px; background: var(--idle); color: var(--idle-ink) }
+.xw.anterieure { background: #e9e3f7; color: #5b3fa5 } .xw.a-venir { background: var(--accent-soft); color: var(--accent) } .xw.du-jour { background: var(--ok-soft); color: var(--ok) } .xw.cl { background: var(--bad-soft); color: var(--bad) }
+.scanres.xsale { gap: 6px } .scanres.xsale .srt { font-size: 18px } .xsscan { font-size: 15px } .xsscan b { font-size: 22px }
+.xs { background: var(--surface); border: 1px solid var(--warn); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 3px }
+.xsh { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center } .xsh b { font-size: 16px } .xsh > span:not(.xw) { color: var(--muted); font-size: 13px }
+.xsl { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 13px; color: var(--muted) } .xsl b { color: var(--ink) } .xsd { font-size: 13px }
+.picklist { display: flex; flex-direction: column; gap: 6px; max-height: 50vh; overflow-y: auto }
+.pickrow { display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-height: 48px }
+.pickrow:hover, .pickrow:focus-visible { border-color: var(--accent) } .pickrow.cur { border-color: var(--accent); background: var(--accent-soft) }
+.salebar { position: relative }
+@media (max-width: 640px) { .salebar { grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 8px 10px } .salebar .sbn { font-size: 17px; white-space: normal } .salebar .sbl { display: none } .salebar .sbk { padding-right: 140px; min-height: 26px; display: flex; align-items: center }
+  .salebar .sbchg { position: absolute; top: 6px; right: 8px; min-height: 32px; padding: 3px 10px; font-size: 13px } .salebar .sbnums { gap: 2px 12px } }
 .lastscan.warnfmt { background: var(--warn-soft) } .lastscan.warnfmt .lss { color: var(--warn) }
 .camb { min-height: 54px; padding: 0 12px }
 .fmtdash { padding: 0 } .fdhead { display: flex; align-items: baseline; gap: 6px 14px; flex-wrap: wrap; padding: 12px 12px 6px }
@@ -384,6 +404,7 @@ kbd { font: 600 13px var(--f-num); border: 1px solid var(--line); border-bottom-
 
   <section class="scan" aria-label="Saisie manuelle et scanner">
     <form class="scanform" id="scanForm">
+      <div class="salebar" id="saleBar" hidden aria-live="polite"></div>
       <div class="sessbar" id="sessBar" hidden></div>
       <div class="scanhead"><label for="scanInput" class="scanlbl" id="scanTitle">Saisie manuelle / scanner</label>
         <button type="button" class="linkbtn bipbtn" id="bBip"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>Volume bip scanner</button></div>
@@ -902,7 +923,7 @@ function renderStats() {
   $('#invMeta').textContent = INV ? `${INV.name}${INV.closed ? ' · clôturé' : ''}` : '';
   const nx = computeNext();
   $('#nextList').innerHTML = nx.length ? nx.map(r => `<span>${esc(DATA.lots[r])}</span>`).join('') : `<em class="hint">${INV ? (fmtVal ? 'Tout ce format est pointé.' : 'Tout est pointé.') : '—'}</em>`;
-  renderFmtDash(); renderSession(); renderRecent();
+  renderFmtDash(); renderSession(); renderRecent(); renderSaleBar();
 }
 function renderAno() {
   if (!INV) { $('#anoLog').innerHTML = '<div>Aucune anomalie.</div>'; $('#anoCount').textContent = ''; return; }
@@ -1049,7 +1070,7 @@ function guessColIn(cols, body, re, skip) {
 function showImport(baseName, wb) {
   let sheet = wb.SheetNames[0], aoa = sheetRows(wb, sheet);
   let hasHeader = aoa.length > 1 && aoa[0].some(v => /[a-zé]/i.test(String(v)));
-  const state = { name: baseName, col: null, keep: null, target: '', date: '' };
+  const state = { name: baseName, col: null, keep: null, target: '', date: '', ref: '' };
   const draw = () => {
     const header = hasHeader ? aoa[0].map(String) : (aoa[0] || []).map((_, i) => 'Colonne ' + (i + 1));
     const body = hasHeader ? aoa.slice(1) : aoa;
@@ -1080,6 +1101,7 @@ function showImport(baseName, wb) {
       <div class="grid2">
         <label>Importer dans<select id="iTarget"><option value="">Une nouvelle vente</option>${sales.map(v => `<option value="${esc(v.id)}" ${v.id === state.target ? 'selected' : ''}>Mettre à jour « ${esc(v.name)} »</option>`).join('')}</select></label>
         ${state.target ? '<span></span>' : `<label>Nom de la vente<input id="iName" value="${esc(state.name)}"></label>`}
+        ${state.target ? '' : `<label>Référence de la vente (facultative)<input id="iRef" value="${esc(state.ref)}" placeholder="ex. VO246"></label>`}
         ${state.target ? '' : `<label>Date de la vente (facultative)<input id="iDate" type="date" value="${esc(state.date)}"></label>`}
         <label>Feuille<select id="iSheet">${wb.SheetNames.map(n => `<option ${n === sheet ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
         <label>Colonne des numéros de lots<select id="iCol">${cols.map((c, i) => `<option value="${i}" ${i === lc ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
@@ -1101,6 +1123,7 @@ function showImport(baseName, wb) {
       <div class="mrow"><button class="btn" id="iCancel">Annuler</button><button class="btn primary" id="iOk" ${lots.length ? '' : 'disabled'}>${state.target ? 'Comparer avec la vente' : 'Créer la vente'}</button></div>`);
     if ($('#iName')) $('#iName').oninput = e => state.name = e.target.value;
     if ($('#iDate')) $('#iDate').oninput = e => state.date = e.target.value;
+    if ($('#iRef')) $('#iRef').oninput = e => state.ref = e.target.value;
     $('#iTarget').onchange = e => { state.target = e.target.value; draw(); };
     $('#iSheet').onchange = e => { sheet = e.target.value; aoa = sheetRows(wb, sheet); state.col = null; state.alt = state.fmt = state.qty = undefined; state.keep = null; draw(); };
     $('#iCol').onchange = e => { state.col = +e.target.value; if (state.alt === state.col) state.alt = undefined; draw(); };
@@ -1119,7 +1142,7 @@ function showImport(baseName, wb) {
       const cols2 = idxs.map(i => state.cols[i]), rows2 = state.body.map(r => idxs.map(i => r[i] ?? ''));
       if (state.target) { closeModal(); await reimportPreview(state.target, cols2, rows2, { lot: at(state.col), alt: at(state.alt), fmt: at(state.fmt), qty: at(state.qty) }); return; }
       closeModal();
-      createInventory(state.name.trim() || baseName, cols2, rows2, at(state.col), at(state.alt), at(state.fmt), at(state.qty), state.date);
+      createInventory(state.name.trim() || baseName, cols2, rows2, at(state.col), at(state.alt), at(state.fmt), at(state.qty), state.date, state.ref.trim());
     };
   };
   draw();
@@ -1168,10 +1191,10 @@ async function reimportPreview(id, cols, rows, c) {
       for (let k = Math.floor(n0 / CHUNK); k * CHUNK < n1; k++) touched.add(k);
     }
     const anos = d.removed.map(i => anoBase('absent-listing', i, { cmd: 'Réimport du listing' }));
-    INV.count = n1;
+    INV.count = n1; INV.lv = Date.now();
     const h = addHist({ kind: 'import', cmd: 'Réimport', label: `Mise à jour du listing : +${d.added.length} nouveaux, ${d.changed.length} modifiés, ${d.removed.length} absents`, rows: [] });
     try {
-      if (MODE === 'cloud') { await Cloud.writeLines(INV, DATA, [...touched].sort((a, b) => a - b), { count: n1 }); await Cloud.save({ hist: [h], ano: anos }); }
+      if (MODE === 'cloud') { await Cloud.writeLines(INV, DATA, [...touched].sort((a, b) => a - b), { count: n1, lv: Date.now() }); await Cloud.save({ hist: [h], ano: anos }); }
       else { if (Store.ok) await Store.put([['data', DATA], ['inventories', INV], ['state', ST], ['history', h]]); }
     } catch (e) { Cloud.fail(e); toast('Mise à jour impossible : ' + (e && e.message || e)); return; }
     closeModal();
@@ -1322,7 +1345,7 @@ function manageInventories() {
         <label class="invrow ${sel.has(i.id) ? 'on' : ''}">
           <input type="checkbox" data-id="${esc(i.id)}" ${sel.has(i.id) ? 'checked' : ''}>
           <span class="in"><b>${esc(i.name)}</b>${INV && INV.id === i.id ? ' <span class="tag">ouverte</span>' : ''}${i.closed ? ' <span class="tag cl">clôturée</span>' : ''}</span>
-          <span class="im">${(i.count || 0).toLocaleString('fr-FR')} lots${i.date ? ' · vente du ' + esc(fmtDate(i.date)) : ''} · importée le ${new Date(i.created).toLocaleDateString('fr-FR')}${i.archived ? ' · <b>archivée</b>' : ''}</span>
+          <span class="im">${(i.count || 0).toLocaleString('fr-FR')} lots${i.ref ? ' · réf. ' + esc(i.ref) : ''}${i.date ? ' · vente du ' + esc(fmtDate(i.date)) + ' (' + Formats.WHEN_LABEL[Formats.saleWhen(i.date, todayStr())].toLowerCase() + ')' : ' · sans date'} · importée le ${new Date(i.created).toLocaleDateString('fr-FR')}${i.archived ? ' · <b>archivée</b>' : ''}</span>
           <span class="invacts"><button type="button" class="btn" data-ed="${esc(i.id)}">Modifier</button><button type="button" class="btn" data-ar="${esc(i.id)}">${i.archived ? 'Désarchiver' : 'Archiver'}</button></span>
         </label>`).join('')}</div>
       <p class="hint">La suppression efface la liste, son pointage et son historique${MODE === 'cloud' ? ' pour tous les appareils' : ''}. Elle ne peut pas être annulée : exportez avant si besoin.</p>
@@ -1372,10 +1395,11 @@ async function saveSaleMeta(v, meta) {
 }
 function editSale(v, back) {
   modal(`<h3>Modifier la vente</h3>
-    <div class="grid2"><label>Nom<input id="esName" value="${esc(v.name)}"></label><label>Date de la vente<input id="esDate" type="date" value="${esc(v.date || '')}"></label></div>
+    <div class="grid2"><label>Nom<input id="esName" value="${esc(v.name)}"></label><label>Référence<input id="esRef" value="${esc(v.ref || '')}" placeholder="ex. VO246"></label><label>Date de la vente<input id="esDate" type="date" value="${esc(v.date || '')}"></label></div>
+    <p class="hint">La date sert à dire si un lot trouvé dans cette vente vient d'une vente antérieure ou à venir.</p>
     <div class="mrow"><button class="btn" id="esBack">Retour</button><button class="btn primary" id="esOk">Enregistrer</button></div>`);
   $('#esBack').onclick = back;
-  $('#esOk').onclick = async () => { const name = $('#esName').value.trim(); if (!name) { toast('Le nom est obligatoire.'); return; } await saveSaleMeta(v, { name, date: $('#esDate').value }); back(); };
+  $('#esOk').onclick = async () => { const name = $('#esName').value.trim(); if (!name) { toast('Le nom est obligatoire.'); return; } await saveSaleMeta(v, { name, ref: $('#esRef').value.trim(), date: $('#esDate').value }); back(); };
 }
 
 /* ---------- Événements ---------- */
@@ -1467,7 +1491,7 @@ addEventListener('online', net); addEventListener('offline', net); net();
     let first = true;
     await new Promise(res => {
       Cloud.watchList(list => {
-        invList = list; refreshInvSelect(INV && INV.id);
+        invList = list; refreshInvSelect(INV && INV.id); if (INV) crossSoon();
         if (INV && !list.some(i => i.id === INV.id) && !first && !window.__deleting) { Cloud.stop(); INV = null; DATA = null; ST = null; HIST = []; VIEW = []; buildHead(); renderAll(); toast('Cet inventaire a été supprimé depuis un autre appareil.'); }
         if (first) { first = false; res(); }
       });

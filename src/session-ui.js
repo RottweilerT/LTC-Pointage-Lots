@@ -151,14 +151,11 @@ function scanCode(v, raw) {
   ensureSid();
   const c = Formats.classify(v, { lookup: x => lookupRows(IDX, x), model: model(), session: sessionKey() || null });
   const read = 'Scan ' + raw.trim();
-  if (c.kind === 'unknown') {
-    const a = anoBase('inconnu', null, { n: c.ids.join(' / '), cmd: read });
-    persist({ ano: [a] }); renderAno();
-    showScan(c.ids.join(' / '), 'Lot inconnu', 'bad');
-    showResult('bad', '✕ LOT INCONNU', `Le numéro <b class="num">${esc(c.ids.join(' / '))}</b> n'existe pas dans la vente « ${esc(INV.name)} ». Rien n'a été pointé ; l'anomalie est enregistrée.`);
-    setResult(`<b>Scan ${esc(v)}</b> — <span class="e">lot inconnu</span>`);
-    addHist({ kind: 'scan', cmd: read, label: `${c.ids.join(' / ')} (scan)`, rows: [], sc: { l: c.ids.join(' / '), fo: '', fs: sessionKey() ? fmtLabelOf(sessionKey()) : '', st: 'Inconnu' }, result: 'Lot inconnu' });
-    renderRecent(); snd.unknown(); return;
+  if (c.kind === 'unknown') { scanUnknown(c, v, read); return; }
+  // le numéro n'est ici qu'avec une autre écriture (zéros initiaux) mais existe tel quel dans une autre vente : on ne pointe pas
+  if (c.ids == null && c.row != null && /^\d+$/.test(v.trim()) && CROSS.ix && !partsOf(IDX).some(p => p.byText.get(v.trim()))) {
+    const fx = Formats.crossFind(CROSS.ix, v.trim(), INV.id);
+    if (fx.sales.length && !fx.byValue) return crossAlert(fx, read, `La vente en cours contient le n° ${esc(DATA.lots[c.row])}, écrit sans les mêmes zéros : ce n'est pas le même identifiant.`);
   }
   if (c.kind === 'conflict') {
     const a = anoBase('conflit', null, { n: c.ids.join(' / '), cmd: read, res: c.reason });
@@ -399,9 +396,10 @@ function openAnomalies() {
     </div>
     <div class="anotable"><table><thead><tr><th>Date</th><th>Type</th><th>${esc(INV ? INV.columns[INV.lotCol] : 'N°')}</th><th>${esc(INV && INV.altCol != null && INV.altCol >= 0 ? INV.columns[INV.altCol] : '2e n°')}</th><th>Format d'origine</th><th>Format constaté</th><th>Statut</th><th>Détail</th><th></th></tr></thead>
     <tbody>${list.length ? list.map(([a, i]) => anoRowHtml(a, i)).join('') : '<tr><td colspan="9" class="empty">Aucune anomalie pour ces filtres.</td></tr>'}</tbody></table></div>
-    <div class="mrow"><button class="btn danger" id="afDelDone" ${all.some(([a]) => !Formats.isOpen(a)) ? '' : 'disabled'}>Supprimer toutes les anomalies traitées (${all.filter(([a]) => !Formats.isOpen(a)).length})</button><button class="btn danger" id="afDelShown" ${list.length ? '' : 'disabled'}>Supprimer les ${list.length} affichée${list.length > 1 ? 's' : ''}</button><button class="btn primary" id="afClose">Fermer</button></div>`);
+    <div class="mrow"><button class="btn danger" id="afDelDone" ${all.some(([a]) => !Formats.isOpen(a)) ? '' : 'disabled'}>Supprimer toutes les anomalies traitées (${all.filter(([a]) => !Formats.isOpen(a)).length})</button><button class="btn danger" id="afDelShown" ${list.length ? '' : 'disabled'}>Supprimer les ${list.length} affichée${list.length > 1 ? 's' : ''}</button><button class="btn" id="afXls" ${list.length ? '' : 'disabled'}>Exporter Excel (${list.length})</button><button class="btn primary" id="afClose">Fermer</button></div>`);
   $('#modalBox').classList.add('wide');
   $('#afClose').onclick = closeModal;
+  $('#afXls').onclick = () => exportAnos(list.map(([a]) => a));
   $('#afDelDone').onclick = () => deleteAnos(all.filter(([a]) => !Formats.isOpen(a)).map(([a]) => a), 'toutes les anomalies traitées');
   $('#afDelShown').onclick = () => deleteAnos(list.map(([a]) => a), 'les anomalies affichées');
   $('#afType').onchange = e => { anoFilter.type = e.target.value; openAnomalies(); };
@@ -430,7 +428,7 @@ function renderRecent() {
   const box = $('#recentLog'); if (!box) return;
   const list = HIST.filter(h => h.sc).slice(-14).reverse();
   box.innerHTML = list.length ? `<table><thead><tr><th>Lot</th>${fmtCol >= 0 ? '<th>Format listing</th><th>Constaté</th>' : ''}<th>Statut</th></tr></thead><tbody>${list.map(h => `
-    <tr class="${h.undone ? 'u' : ''} ${(/étiquette|Alerte|Reporté/.test(h.sc.st) ? 'w' : ({ 'Validé': 'ok', 'Corrigé': 'ok', 'Format conservé': 'w', 'En attente': 'w', 'Déjà pointé': 'b', 'Inconnu': 'e', 'Scan annulé': '' })[h.sc.st]) || ''}">
+    <tr class="${h.undone ? 'u' : ''} ${(/étiquette|Alerte|Reporté|Autre vente/.test(h.sc.st) ? 'w' : ({ 'Validé': 'ok', 'Corrigé': 'ok', 'Format conservé': 'w', 'En attente': 'w', 'Déjà pointé': 'b', 'Inconnu': 'e', 'Scan annulé': '' })[h.sc.st]) || ''}">
       <td class="num" title="${fmtT(h.t)}">${esc(h.sc.l)}</td>${fmtCol >= 0 ? `<td>${esc(h.sc.fo || '')}</td><td>${esc(h.sc.fs || '')}</td>` : ''}<td>${esc(h.undone ? 'Annulé' : h.sc.st)}</td></tr>`).join('')}</tbody></table>` : '<div class="hint">Aucun scan pour le moment.</div>';
 }
 
@@ -869,3 +867,159 @@ function openSessionBilan(sid) {
   $('#sbXls').onclick = () => exportLabels(shown(), `seance_${s.label.replace(/[^\w\-]+/g, '_')}`);
 }
 function showSessionEnd(sid) { const s = sessionList().find(x => x.id === sid); if (s && s.events.length) openSessionBilan(sid); }
+
+/* ===================== Reconnaissance croisée entre ventes =====================
+   Les listings de TOUTES les ventes enregistrées sont indexés en mémoire (lecture seule, une fois par
+   ouverture, puis seulement les ventes nouvelles ou réimportées). Un lot absent de la vente en cours est
+   cherché dans les autres : il n'est jamais pointé, ni ici ni dans l'autre vente ; l'anomalie est notée.  */
+const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const saleWhenOf = v => Formats.saleWhen(v && v.date, todayStr());
+const CROSS = { sales: new Map(), ix: null, loading: null, again: false, failed: 0 };
+function desColOf(v) {
+  const skip = new Set([v.lotCol, v.altCol, v.fmtCol, v.qtyCol].filter(x => x != null && x >= 0));
+  return (v.columns || []).findIndex((c, i) => !skip.has(i) && /d[ée]sign|descri|libell|intitul|titre|nom du lot/i.test(c || ''));
+}
+async function saleListing(v) {
+  if (INV && DATA && v.id === INV.id) return { lots: DATA.lots, rows: DATA.rows };
+  if (MODE === 'cloud') {
+    const s = await Cloud.col('pt_lignes').where('inv', '==', v.id).get();
+    const parts = s.docs.map(d => d.data()).sort((a, b) => a.k - b.k), lots = [], rows = [];
+    parts.forEach(p => { lots.push(...p.lots); p.rows.forEach(r => { try { rows.push(JSON.parse(r)); } catch (e) { rows.push([]); } }); });
+    return { lots, rows };
+  }
+  const d = Store.ok ? await Store.get('data', v.id) : memFallback.data.get(v.id);
+  return d ? { lots: d.lots, rows: d.rows } : { lots: [], rows: [] };
+}
+const crossSig = v => `${v.lv || v.created || 0}:${v.count || 0}:${v.lotCol}:${v.altCol ?? ''}:${v.fmtCol ?? ''}`;
+async function crossRefresh() {
+  const list = invList.slice(), ids = new Set(list.map(v => v.id));
+  for (const id of [...CROSS.sales.keys()]) if (!ids.has(id)) CROSS.sales.delete(id);
+  const todo = list.filter(v => { const e = CROSS.sales.get(v.id); return !e || e.sig !== crossSig(v); });
+  for (let i = 0; i < todo.length; i += 4) {
+    await Promise.all(todo.slice(i, i + 4).map(async v => {
+      const d = await saleListing(v), alt = v.altCol != null && v.altCol >= 0 ? v.altCol : -1, des = desColOf(v), fc = v.fmtCol != null && v.fmtCol >= 0 ? v.fmtCol : -1;
+      const cell = (r, c) => c >= 0 ? String((d.rows[r] || [])[c] ?? '').trim() : '';
+      CROSS.sales.set(v.id, { sig: crossSig(v), lots: d.lots.map(x => String(x ?? '').trim()), alts: d.lots.map((_, r) => cell(r, alt)),
+        des: d.lots.map((_, r) => cell(r, des)), fmt: d.lots.map((_, r) => cell(r, fc)) });
+    }));
+  }
+  CROSS.ix = Formats.crossBuild([...CROSS.sales].map(([id, e]) => ({ id, lots: e.lots, alts: e.alts })));
+}
+function crossEnsure() {
+  if (CROSS.loading) { CROSS.again = true; return CROSS.loading; }
+  CROSS.loading = crossRefresh().then(() => { CROSS.failed = 0; }).catch(e => { CROSS.failed++; console.warn('Index des ventes :', e); })
+    .finally(() => { CROSS.loading = null; if (CROSS.again) { CROSS.again = false; crossEnsure(); } });
+  return CROSS.loading;
+}
+let crossT = null;
+function crossSoon() { clearTimeout(crossT); crossT = setTimeout(crossEnsure, 400); }
+
+/* ---------- Scan d'un numéro absent de la vente en cours ---------- */
+async function scanUnknown(c, v, read) {
+  const invId = INV.id, single = c.ids.length === 1;
+  if (single && (CROSS.loading || !CROSS.ix)) {
+    showScan(c.ids[0], 'Recherche dans les autres ventes…', '');
+    await Promise.race([crossEnsure(), new Promise(r => setTimeout(r, 8000))]);
+    if (!INV || INV.id !== invId) return;
+  }
+  const f = single && CROSS.ix ? Formats.crossFind(CROSS.ix, c.ids[0], invId) : null;
+  if (f && f.sales.length) return crossAlert(f, read);
+  const others = Math.max(0, CROSS.sales.size - (CROSS.sales.has(invId) ? 1 : 0)), searched = !!CROSS.ix;
+  const a = anoBase('inconnu', null, { n: c.ids.join(' / '), cmd: read });
+  persist({ ano: [a] }); renderAno();
+  showScan(c.ids.join(' / '), 'Lot inconnu', 'unk');
+  showResult('bad', '✕ LOT INCONNU', `Le numéro <b class="num">${esc(c.ids.join(' / '))}</b> n'existe pas dans la vente « ${esc(INV.name)} »${searched ? `, ni dans aucune des ${others} autre${others > 1 ? 's' : ''} vente${others > 1 ? 's' : ''} enregistrée${others > 1 ? 's' : ''}` : ' (la recherche dans les autres ventes est indisponible pour le moment)'}. Rien n'a été pointé ; l'anomalie est enregistrée.`);
+  setResult(`<b>Scan ${esc(v)}</b> — <span class="e">lot inconnu${searched ? ' dans toutes les ventes' : ''}</span>`);
+  const h = addHist({ kind: 'scan', cmd: read, label: `${c.ids.join(' / ')} (scan)`, rows: [], sc: { l: c.ids.join(' / '), fo: '', fs: sessionKey() ? fmtLabelOf(sessionKey()) : '', st: 'Inconnu' }, result: searched ? 'Lot inconnu dans toutes les ventes' : 'Lot inconnu' });
+  persist({ hist: [h] });
+  renderRecent(); snd.unknown();
+}
+
+/* ---------- Lot trouvé dans une ou plusieurs autres ventes : alerte orange, jamais pointé ---------- */
+function crossMatches(f) {
+  const out = [];
+  for (const s of f.sales) {
+    const v = invList.find(x => x.id === s.inv) || { id: s.inv, name: '(vente supprimée)' }, e = CROSS.sales.get(s.inv);
+    const when = saleWhenOf(v);
+    for (const { r, part } of s.rows) out.push({ inv: v.id, name: v.name, ref: v.ref || '', date: v.date || '', when, part,
+      n1: e ? e.lots[r] : '', n2: e ? e.alts[r] : '', des: e ? e.des[r] : '', fmt: e ? e.fmt[r] : '', cols: v.columns ? [v.columns[v.lotCol], v.altCol != null && v.altCol >= 0 ? v.columns[v.altCol] : ''] : ['N° lot', ''] });
+  }
+  return out;
+}
+const matchText = m => `Vente « ${m.name} »${m.ref ? ' (réf. ' + m.ref + ')' : ''} · ${m.date ? fmtDate(m.date) + ' · ' : ''}${Formats.WHEN_LABEL[m.when].toLowerCase()} · lot ${m.n1}${m.n2 ? ' / ' + m.n2 : ''}${m.fmt ? ' · ' + m.fmt : ''}${m.des ? ' · ' + m.des : ''}`;
+function crossAlert(f, read, hereNote) {
+  const ms = crossMatches(f), saleIds = [...new Set(ms.map(m => m.inv))];
+  const cat = Formats.crossCat(saleIds.map(id => ms.find(m => m.inv === id).when));
+  const kind = Formats.CROSS_KIND[cat], summary = ms.map(matchText).join(' | ');
+  // un même numéro rescanné dans cette vente complète l'anomalie déjà ouverte au lieu d'en créer une autre
+  let a = ST.anomalies.find(x => x.type === 'autre-vente' && x.n === f.text && Formats.isOpen(x));
+  if (a) { a.scans = (a.scans || 1) + 1; a.tl = Date.now(); a.cat = cat; a.kind = kind; a.ov = ms; a.res = summary; }
+  else a = anoBase('autre-vente', null, { n: f.text, cat, kind, ov: ms, res: summary, cmd: read, scans: 1 });
+  const h = addHist({ kind: 'scan', cmd: read, label: `${f.text} (scan)`, rows: [], sc: { l: f.text, fo: '', fs: sessionKey() ? fmtLabelOf(sessionKey()) : '', st: 'Autre vente' }, ano: a.id, result: kind + ' : ' + summary });
+  persist({ ano: [a], hist: [h] }); renderAno(); renderRecent(); renderStats();
+  const many = saleIds.length > 1;
+  showScan(f.text, many ? `Dans ${saleIds.length} autres ventes` : `Vente : ${ms[0].name}`, 'bad warnfmt');
+  const card = m => `<div class="xs"><div class="xsh"><b>${esc(m.name)}</b>${m.ref ? `<span>Réf. ${esc(m.ref)}</span>` : ''}${m.date ? `<span>${esc(fmtDate(m.date))}</span>` : ''}<span class="xw ${m.when}">${Formats.WHEN_LABEL[m.when]}</span></div>
+      <div class="xsl"><span>${esc(m.cols[0] || 'N° lot')} <b class="num">${esc(m.n1)}</b></span>${m.n2 ? `<span>${esc(m.cols[1] || '2e n°')} <b class="num">${esc(m.n2)}</b></span>` : ''}${m.fmt ? `<span>${esc(m.fmt)}</span>` : ''}${m.part === 1 ? '<span class="hint">trouvé par le 2e numéro</span>' : ''}</div>
+      ${m.des ? `<div class="xsd">${esc(m.des)}</div>` : ''}</div>`;
+  showResult('warn xsale', many ? '⚠ LOT PRÉSENT DANS PLUSIEURS AUTRES VENTES' : '⚠ LOT APPARTENANT À UNE AUTRE VENTE',
+    `<div class="xsscan">Lot scanné : <b class="num">${esc(f.text)}</b></div>
+     <div>Ce lot ne fait pas partie de la vente en cours « ${esc(INV.name)} ». <b>Il n'est pointé nulle part.</b>${hereNote ? ' ' + hereNote : ''}</div>
+     ${f.byValue ? `<div class="hint">Correspondance sur la valeur du numéro : le listing l'écrit autrement (zéros initiaux).</div>` : ''}
+     ${many ? `<div>Ce numéro figure dans ${saleIds.length} ventes : aucune n'est choisie à votre place.</div>` : ''}
+     ${ms.map(card).join('')}`);
+  setResult(`<b>${esc(f.text)}</b> — <span class="w">${esc(kind.toLowerCase())}${many ? '' : ' : ' + esc(ms[0].name)}</span>`);
+  snd.mismatch();
+}
+
+/* ---------- Bandeau de la vente en cours (toujours visible au-dessus du scan) ---------- */
+function renderSaleBar() {
+  const b = $('#saleBar'); if (!b) return;
+  if (!INV) { b.hidden = true; return; }
+  const total = DATA.lots.length; let done = 0; for (let i = 0; i < total; i++) done += ST.status[i];
+  const open = ST.anomalies.filter(Formats.isOpen).length, pct = total ? Math.round(done / total * 1000) / 10 : 0, when = saleWhenOf(INV);
+  b.hidden = false;
+  b.innerHTML = `<div class="sbid"><span class="sbk">Vente en cours<span class="sbl"> de pointage</span></span>
+      <b class="sbn">${esc(INV.name)}</b>
+      <span class="sbm">${INV.ref ? `<span>Réf. <b>${esc(INV.ref)}</b></span>` : ''}<span>${INV.date ? esc(fmtDate(INV.date)) : 'Date non renseignée'}</span>${INV.date ? `<span class="xw ${when}">${Formats.WHEN_LABEL[when]}</span>` : ''}${INV.closed ? '<span class="xw cl">Clôturée</span>' : ''}</span></div>
+    <div class="sbnums"><span><b class="num">${total.toLocaleString('fr-FR')}</b> lots</span><span class="ok"><b class="num">${done.toLocaleString('fr-FR')}</b> pointés</span><span><b class="num">${(total - done).toLocaleString('fr-FR')}</b> restants</span><span><b class="num">${pct.toLocaleString('fr-FR')} %</b></span><span class="${open ? 'w' : ''}"><b class="num">${open}</b> anomalie${open > 1 ? 's' : ''}</span></div>
+    <button type="button" class="btn sbchg" id="sbChange">Changer de vente</button>`;
+  $('#sbChange').onclick = pickSale;
+}
+function pickSale() {
+  const list = invList.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.created - a.created);
+  let q = '', arch = false;
+  modal(`<h3>Choisir la vente à pointer</h3>
+    <div class="lblf sbq"><input id="psQ" placeholder="Rechercher un nom, une référence, une date"></div>
+    <label class="toggle"><input type="checkbox" id="psArch"> Afficher les ventes archivées</label>
+    <div class="picklist" id="psList"></div>
+    <p class="hint">Changer de vente ne perd rien : chaque vente garde son pointage, ses séances et ses anomalies.</p>
+    <div class="mrow"><button class="btn primary" id="psClose">Fermer</button></div>`);
+  const draw = () => {
+    const ql = q.toLowerCase(), shown = list.filter(v => (arch || !v.archived || (INV && v.id === INV.id)) && (!ql || [v.name, v.ref, fmtDate(v.date || '')].join(' ').toLowerCase().includes(ql)));
+    $('#psList').innerHTML = shown.length ? shown.map(v => `<button type="button" class="pickrow ${INV && v.id === INV.id ? 'cur' : ''}" data-id="${esc(v.id)}">
+      <span><b>${esc(v.name)}</b>${INV && INV.id === v.id ? ' <span class="tag">en cours</span>' : ''}${v.archived ? ' <span class="tag cl">archivée</span>' : ''}</span>
+      <span class="hint">${v.ref ? 'Réf. ' + esc(v.ref) + ' · ' : ''}${v.date ? esc(fmtDate(v.date)) + ' · ' + Formats.WHEN_LABEL[saleWhenOf(v)].toLowerCase() : 'sans date'} · ${(v.count || 0).toLocaleString('fr-FR')} lots</span></button>`).join('') : '<div class="empty">Aucune vente.</div>';
+    $('#psList').querySelectorAll('[data-id]').forEach(b => b.onclick = async () => { closeModal(); if (!INV || b.dataset.id !== INV.id) { $('#invSel').value = b.dataset.id; await loadInventory(b.dataset.id); } });
+  };
+  draw();
+  $('#psQ').oninput = e => { q = e.target.value.trim(); draw(); };
+  $('#psArch').onchange = e => { arch = e.target.checked; draw(); };
+  $('#psClose').onclick = closeModal;
+  setTimeout(() => { try { $('#psQ').focus(); } catch (e) {} }, 30);
+}
+
+/* ---------- Export de l'historique des anomalies (liste filtrée) ---------- */
+function exportAnos(list) {
+  const n1 = INV.columns[INV.lotCol] || 'N° lot', n2 = INV.altCol != null && INV.altCol >= 0 ? INV.columns[INV.altCol] : '2e numéro';
+  const head = ['Vente pointée', 'Date et heure', 'Séance', 'Type', 'N° scanné / ' + n1, n2, 'Format d\'origine', 'Format constaté', 'Statut', 'Scans', 'Vente(s) correspondante(s)', 'Réf.', 'Date de la vente', 'Antérieure / à venir', 'Lot dans cette vente', 'Désignation', 'Détail'];
+  const rows = [head];
+  for (const a of list) {
+    const base = [INV.name, fmtDT(a.t), a.sess ? fmtLabelOf(a.sess) : '', a.kind || '', a.n || '', a.n2 || '', a.fo || '', a.fs || '', Formats.ST_LABEL[a.st] || 'Note', a.scans || 1];
+    if (a.ov && a.ov.length) a.ov.forEach(m => rows.push([...base, m.name, m.ref, m.date ? fmtDate(m.date) : '', Formats.WHEN_LABEL[m.when] || '', m.n1 + (m.n2 ? ' / ' + m.n2 : ''), m.des || '', a.res || '']));
+    else rows.push([...base, '', '', '', '', '', '', a.res || a.cmd || '']);
+  }
+  const fit = head.map((_, i) => Math.min(45, Math.max(8, ...rows.slice(0, 101).map(r => String(r[i] ?? '').length + 2))));
+  const blob = XlsxWriter.build([{ name: 'Anomalies', rows, styles: rows.map((x, i) => i ? (/Ouverte|attente/.test(x[8]) ? 4 : 0) : 1), widths: fit }]);
+  downloadBlob(blob, `anomalies_${INV.name.replace(/[^\w\-]+/g, '_')}_${todayStr()}.xlsx`);
+}

@@ -129,5 +129,50 @@ t('scans annulés ou décisions de bureau : pas des scans', () => {
   assert.ok(!Formats.isScanEvent({ sc: { r: 1 }, undone: true })); assert.ok(!Formats.isScanEvent({ sc: { r: 1, dec: 1 } })); assert.ok(Formats.isScanEvent({ sc: { r: 1 } }));
 });
 
+/* ===== Reconnaissance croisée entre ventes ===== */
+const XS = Formats.crossBuild([
+  { id: 'A', lots: ['12345', '12346'], alts: ['165900', '165901'] },
+  { id: 'B', lots: ['20001', '12345'], alts: ['001254', '170000'] },
+  { id: 'C', lots: ['1254'], alts: ['180000'] },
+  { id: 'D', lots: ['30000'], alts: ['165900'] }
+]);
+t('croisé : cas 1, lot de la vente en cours exclu de la recherche', () => {
+  assert.deepStrictEqual(Formats.crossFind(XS, '12346', 'A').sales, []);
+});
+t('croisé : cas 2, une autre vente, par le 2e numéro', () => {
+  const f = Formats.crossFind(XS, '170000', 'A');
+  assert.deepStrictEqual(f.sales, [{ inv: 'B', rows: [{ r: 1, part: 1 }] }]); assert.strictEqual(f.byValue, false);
+});
+t('croisé : cas 3, inconnu partout', () => { assert.strictEqual(Formats.crossFind(XS, '999999', 'A').sales.length, 0); });
+t('croisé : cas 4, plusieurs ventes, aucune choisie arbitrairement', () => {
+  assert.deepStrictEqual(Formats.crossFind(XS, '165900', 'B').sales.map(s => s.inv), ['A', 'D']);
+  assert.deepStrictEqual(Formats.crossFind(XS, '12345', 'C').sales.map(s => s.inv), ['A', 'B']);
+});
+t('croisé : zéros initiaux conservés (écriture exacte prioritaire)', () => {
+  const f = Formats.crossFind(XS, '001254', 'A');
+  assert.deepStrictEqual(f.sales.map(s => s.inv), ['B']); assert.strictEqual(f.byValue, false);   // pas C (« 1254 »)
+  const g = Formats.crossFind(XS, '1254', 'A');
+  assert.deepStrictEqual(g.sales.map(s => s.inv), ['C']);
+  const h = Formats.crossFind(XS, '0001254', 'A');   // aucune écriture exacte : même valeur, signalée
+  assert.deepStrictEqual(h.sales.map(s => s.inv).sort(), ['B', 'C']); assert.strictEqual(h.byValue, true);
+});
+t('croisé : même n° de lot, identifiants différents = deux lots distincts', () => {
+  const f = Formats.crossFind(XS, '12345', 'D');
+  assert.deepStrictEqual(f.sales.map(s => [s.inv, s.rows[0].r]), [['A', 0], ['B', 1]]);
+});
+t('ventes antérieures / à venir', () => {
+  assert.strictEqual(Formats.saleWhen('2026-11-15', '2026-11-30'), 'anterieure');
+  assert.strictEqual(Formats.saleWhen('2026-12-10', '2026-11-30'), 'a-venir');
+  assert.strictEqual(Formats.saleWhen('2026-11-30', '2026-11-30'), 'du-jour');
+  assert.strictEqual(Formats.saleWhen('', '2026-11-30'), 'sans-date');
+  assert.strictEqual(Formats.crossCat(['anterieure', 'a-venir']), 'multiple'); assert.strictEqual(Formats.crossCat(['sans-date']), 'autre');
+});
+t('croisé : volume (50 ventes × 3 000 lots) rapide', () => {
+  const sales = []; for (let s = 0; s < 50; s++) sales.push({ id: 'S' + s, lots: Array.from({ length: 3000 }, (_, i) => String(10000 + s * 3000 + i)), alts: Array.from({ length: 3000 }, (_, i) => String(100000 + s * 3000 + i)) });
+  let t0 = Date.now(); const ix = Formats.crossBuild(sales); const tb = Date.now() - t0;
+  t0 = Date.now(); for (let i = 0; i < 10000; i++) Formats.crossFind(ix, String(100000 + i * 7), 'S0'); const tf = Date.now() - t0;
+  assert.ok(tb < 3000 && tf < 1000, `construction ${tb} ms, 10 000 recherches ${tf} ms`);
+});
+
 console.log(`${pass} réussis, ${fail} échoués`);
 process.exit(fail ? 1 : 0);
