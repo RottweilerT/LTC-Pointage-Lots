@@ -202,6 +202,11 @@ body.nosale .main { grid-template-columns: 1fr }
 .ordbar label { display: flex; flex-direction: column; justify-content: flex-end; gap: 3px; color: var(--muted) } .ordbar select { border: 1px solid var(--line); border-radius: var(--r); padding: 6px 8px; background: var(--surface-2); min-height: 38px; color: var(--ink); font: inherit }
 .ordbar .ordref { color: var(--muted); padding-bottom: 9px } .ordbar .ordref b { color: var(--ink) }
 .scanside { display: flex; flex-direction: column; gap: 8px; align-self: stretch; justify-content: center; width: 270px } .scanside .lastscan { min-width: 0 }
+body.anotop .scan { align-items: start } body.anotop .scanside { width: 320px; justify-content: flex-start }
+.scanside .anopanel { padding: 10px 12px; gap: 8px; border: 1px solid var(--line); box-shadow: none; display: flex; flex-direction: column }
+.scanside .anopanel h2 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 600 } body.nosale .scanside .anopanel { display: none }
+.scanside .anopanel .anoall { margin-top: 0 } .scanside .anopanel .log { max-height: 230px }
+.scanside .anopanel .anoall { min-height: 40px }
 .ordside { border: 2px dashed var(--warn); background: var(--warn-soft); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 5px; font-size: 13px }
 .ordside.calm { border-color: var(--line); background: var(--surface-2) }
 .ordside .osh { display: flex; justify-content: space-between; align-items: baseline; gap: 6px } .ordside .osh b { color: var(--warn); font-size: 13px; text-transform: uppercase; letter-spacing: .05em } .ordside.calm .osh b { color: var(--muted) }
@@ -488,7 +493,8 @@ kbd { font: 600 13px var(--f-num); border: 1px solid var(--line); border-bottom-
         <h2>Scans récents</h2>
         <div class="recent" id="recentLog"><div class="hint">Aucun scan pour le moment.</div></div>
       </section>
-      <section class="panel">
+      <span id="anoHome" hidden></span>
+      <section class="panel anopanel" id="anoPanel">
         <h2>Anomalies de pointage <span class="num" id="anoCount"></span></h2>
         <div class="log" id="anoLog"><div>Aucune anomalie.</div></div>
         <button class="btn anoall" id="bAnoAll" type="button">Voir et traiter les anomalies</button>
@@ -3650,6 +3656,17 @@ document.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !/INPUT|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); undo(); }
 });
 addEventListener('resize', () => { buildHead(); renderRows(); });
+/* Sur ordinateur, l'encadré « Anomalies de pointage » se place à droite de la zone de scan (sous « Dernier pointage »),
+   pour voir les anomalies sans quitter l'écran de travail. Sur téléphone et tablette, il reste dans la colonne du bas. */
+const wideMq = matchMedia('(min-width: 1101px)');
+function placeAnoPanel() {
+  const p = $('#anoPanel'), side = $('.scanside'), home = $('#anoHome'); if (!p || !side || !home) return;
+  if (wideMq.matches) { if (p.parentNode !== side) side.appendChild(p); }
+  else if (p.previousElementSibling !== home) home.after(p);
+  document.body.classList.toggle('anotop', wideMq.matches);
+}
+(wideMq.addEventListener ? wideMq.addEventListener('change', placeAnoPanel) : wideMq.addListener(placeAnoPanel));
+placeAnoPanel();
 const net = () => { $('#kNet').textContent = navigator.onLine ? 'En ligne' : 'Hors ligne (voix indisponible)'; };
 addEventListener('online', net); addEventListener('offline', net); net();
 
