@@ -201,12 +201,20 @@ body.nosale .main { grid-template-columns: 1fr }
 .ordbar { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: flex-end; margin-bottom: 8px; font-size: 13px }
 .ordbar label { display: flex; flex-direction: column; justify-content: flex-end; gap: 3px; color: var(--muted) } .ordbar select { border: 1px solid var(--line); border-radius: var(--r); padding: 6px 8px; background: var(--surface-2); min-height: 38px; color: var(--ink); font: inherit }
 .ordbar .ordref { color: var(--muted); padding-bottom: 9px } .ordbar .ordref b { color: var(--ink) }
-.ordres { display: flex; flex-wrap: wrap; gap: 2px 16px; align-items: baseline; border: 2px dashed var(--warn); background: var(--warn-soft); color: var(--ink); border-radius: 10px; padding: 8px 12px; font-size: 14px; margin-top: 6px }
-.ordres > b:first-child { color: var(--warn); width: 100% } .ordres .hint { margin-left: auto }
+.scanside { display: flex; flex-direction: column; gap: 8px; align-self: stretch; justify-content: center; width: 270px } .scanside .lastscan { min-width: 0 }
+.ordside { border: 2px dashed var(--warn); background: var(--warn-soft); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 5px; font-size: 13px }
+.ordside.calm { border-color: var(--line); background: var(--surface-2) }
+.ordside .osh { display: flex; justify-content: space-between; align-items: baseline; gap: 6px } .ordside .osh b { color: var(--warn); font-size: 13px; text-transform: uppercase; letter-spacing: .05em } .ordside.calm .osh b { color: var(--muted) }
+.ordside .osl { display: flex; flex-direction: column; gap: 4px; max-height: 210px; overflow-y: auto }
+.osi { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 6px; align-items: center; background: var(--surface); border-radius: 7px; padding: 4px 4px 4px 8px }
+.osi .osn { font: 600 16px var(--f-num) } .osi .osp { color: var(--muted) } .osi small { grid-column: 1; color: var(--muted); font-size: 11px }
+.osi .osok { grid-row: 1 / 3; grid-column: 2; min-height: 36px; min-width: 36px; padding: 0 8px; font-size: 13px }
+.osi.new { box-shadow: inset 0 0 0 2px var(--warn); animation: osin .9s ease-out } @keyframes osin { from { background: var(--warn-soft) } to { background: var(--surface) } }
+@media (prefers-reduced-motion: reduce) { .osi.new { animation: none } }
 .lastscan.ord { box-shadow: inset 0 0 0 2px var(--warn) }
 .st.s1.ord { box-shadow: 0 0 0 2px var(--warn) } .st.s1.ord::after { content: " ⚠"; }
 .stp.signalee { background: var(--warn-soft); color: var(--warn) }
-@media (max-width: 640px) { .ordbar label { flex: 1 1 140px } .ordbar select { width: 100% } .ordres .hint { margin-left: 0 } }
+@media (max-width: 640px) { .ordbar label { flex: 1 1 140px } .ordbar select { width: 100% } .scanside { width: auto } .ordside .osl { max-height: 150px } }
 .lastscan.unk { background: var(--bad-soft) } .lastscan.unk .lss { color: var(--bad) }
 /* vente en cours + lots d'autres ventes */
 .salebar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px 16px; align-items: center; padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); border: 1px solid var(--accent); margin-bottom: 10px }
@@ -425,9 +433,11 @@ kbd { font: 600 13px var(--f-num); border: 1px solid var(--line); border-bottom-
       </div>
       <div class="hint">Scannez ou tapez un n° de lot : il est pointé tout de suite. Plage : « 20000 à 20050 sauf 20025 ».</div>
       <div class="scanres" id="scanRes" hidden aria-live="polite"></div>
-      <div class="ordres" id="ordRes" hidden aria-live="polite"></div>
     </form>
+    <div class="scanside">
     <div class="lastscan" id="lastScan" aria-live="polite"><span class="lsk">Dernier pointage</span><span class="lsv num" id="lsNum">—</span><span class="lss" id="lsState">Prêt</span></div>
+    <aside class="ordside" id="ordSide" hidden aria-live="polite" aria-label="Lots hors ordre"></aside>
+    </div>
     <div class="scanfoot">
       <div class="result" id="result">Dernière opération : —</div>
       <button class="btn" id="bUndo">↺ Annuler la dernière action</button>
@@ -936,7 +946,7 @@ function renderStats() {
   $('#invMeta').textContent = INV ? `${INV.name}${INV.closed ? ' · clôturé' : ''}` : '';
   const nx = computeNext();
   $('#nextList').innerHTML = nx.length ? nx.map(r => `<span>${esc(DATA.lots[r])}</span>`).join('') : `<em class="hint">${INV ? (fmtVal ? 'Tout ce format est pointé.' : 'Tout est pointé.') : '—'}</em>`;
-  renderFmtDash(); renderSession(); renderRecent(); renderSaleBar(); renderOrdBar();
+  renderFmtDash(); renderSession(); renderRecent(); renderSaleBar(); renderOrdBar(); renderOrdSide();
 }
 function renderAno() {
   if (!INV) { $('#anoLog').innerHTML = '<div>Aucune anomalie.</div>'; $('#anoCount').textContent = ''; return; }

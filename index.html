@@ -201,12 +201,20 @@ body.nosale .main { grid-template-columns: 1fr }
 .ordbar { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: flex-end; margin-bottom: 8px; font-size: 13px }
 .ordbar label { display: flex; flex-direction: column; justify-content: flex-end; gap: 3px; color: var(--muted) } .ordbar select { border: 1px solid var(--line); border-radius: var(--r); padding: 6px 8px; background: var(--surface-2); min-height: 38px; color: var(--ink); font: inherit }
 .ordbar .ordref { color: var(--muted); padding-bottom: 9px } .ordbar .ordref b { color: var(--ink) }
-.ordres { display: flex; flex-wrap: wrap; gap: 2px 16px; align-items: baseline; border: 2px dashed var(--warn); background: var(--warn-soft); color: var(--ink); border-radius: 10px; padding: 8px 12px; font-size: 14px; margin-top: 6px }
-.ordres > b:first-child { color: var(--warn); width: 100% } .ordres .hint { margin-left: auto }
+.scanside { display: flex; flex-direction: column; gap: 8px; align-self: stretch; justify-content: center; width: 270px } .scanside .lastscan { min-width: 0 }
+.ordside { border: 2px dashed var(--warn); background: var(--warn-soft); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 5px; font-size: 13px }
+.ordside.calm { border-color: var(--line); background: var(--surface-2) }
+.ordside .osh { display: flex; justify-content: space-between; align-items: baseline; gap: 6px } .ordside .osh b { color: var(--warn); font-size: 13px; text-transform: uppercase; letter-spacing: .05em } .ordside.calm .osh b { color: var(--muted) }
+.ordside .osl { display: flex; flex-direction: column; gap: 4px; max-height: 210px; overflow-y: auto }
+.osi { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 6px; align-items: center; background: var(--surface); border-radius: 7px; padding: 4px 4px 4px 8px }
+.osi .osn { font: 600 16px var(--f-num) } .osi .osp { color: var(--muted) } .osi small { grid-column: 1; color: var(--muted); font-size: 11px }
+.osi .osok { grid-row: 1 / 3; grid-column: 2; min-height: 36px; min-width: 36px; padding: 0 8px; font-size: 13px }
+.osi.new { box-shadow: inset 0 0 0 2px var(--warn); animation: osin .9s ease-out } @keyframes osin { from { background: var(--warn-soft) } to { background: var(--surface) } }
+@media (prefers-reduced-motion: reduce) { .osi.new { animation: none } }
 .lastscan.ord { box-shadow: inset 0 0 0 2px var(--warn) }
 .st.s1.ord { box-shadow: 0 0 0 2px var(--warn) } .st.s1.ord::after { content: " ⚠"; }
 .stp.signalee { background: var(--warn-soft); color: var(--warn) }
-@media (max-width: 640px) { .ordbar label { flex: 1 1 140px } .ordbar select { width: 100% } .ordres .hint { margin-left: 0 } }
+@media (max-width: 640px) { .ordbar label { flex: 1 1 140px } .ordbar select { width: 100% } .scanside { width: auto } .ordside .osl { max-height: 150px } }
 .lastscan.unk { background: var(--bad-soft) } .lastscan.unk .lss { color: var(--bad) }
 /* vente en cours + lots d'autres ventes */
 .salebar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px 16px; align-items: center; padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); border: 1px solid var(--accent); margin-bottom: 10px }
@@ -425,9 +433,11 @@ kbd { font: 600 13px var(--f-num); border: 1px solid var(--line); border-bottom-
       </div>
       <div class="hint">Scannez ou tapez un n° de lot : il est pointé tout de suite. Plage : « 20000 à 20050 sauf 20025 ».</div>
       <div class="scanres" id="scanRes" hidden aria-live="polite"></div>
-      <div class="ordres" id="ordRes" hidden aria-live="polite"></div>
     </form>
+    <div class="scanside">
     <div class="lastscan" id="lastScan" aria-live="polite"><span class="lsk">Dernier pointage</span><span class="lsv num" id="lsNum">—</span><span class="lss" id="lsState">Prêt</span></div>
+    <aside class="ordside" id="ordSide" hidden aria-live="polite" aria-label="Lots hors ordre"></aside>
+    </div>
     <div class="scanfoot">
       <div class="result" id="result">Dernière opération : —</div>
       <button class="btn" id="bUndo">↺ Annuler la dernière action</button>
@@ -1771,7 +1781,7 @@ function scanApply(r, o) {
   if (o.ano) o.ano.fk = o.ano.fk || ko;
   const ord = changed && !o.dec && /^Scan /.test(o.read || '') ? ordCheck(r) : null;
   let ordAno = null;
-  if (ord && ord.bad) ordAno = anoBase('ordre', r, { st: 'signalee', cmd: o.read, res: `Lot précédent ${ord.prev.t} · lot actuel ${ord.cur.t} · ordre attendu ${ord.mode === 'asc' ? 'croissant' : 'décroissant'}` });
+  if (ord && ord.bad) ordAno = anoBase('ordre', r, { st: 'signalee', cmd: o.read, op: ord.prev.t, oc: ord.cur.t, om: ord.mode, res: `Lot précédent ${ord.prev.t} · lot actuel ${ord.cur.t} · ordre attendu ${ord.mode === 'asc' ? 'croissant' : 'décroissant'}` });
   const h = addHist({ kind: 'check', cmd: o.read || 'Scan', label: `${lotLabel(r)} (scan)`, rows: changed ? [r] : [], prevS: changed ? prevS : [], prevT: changed ? prevT : [], fp, fn,
     sc: Object.assign({ r, l: lotLabel(r), fo: origFmt(r), fs, ko, st: o.scanSt || 'Validé' }, o.dec ? { dec: 1 } : {},
       ord ? { or: { p: ord.prev ? ord.prev.t : '', c: ord.cur.t, m: ord.mode, bad: ord.bad ? 1 : 0, pr: ord.oldRef }, oa: ordAno ? ordAno.id : undefined } : {}), ano: o.ano ? o.ano.id : null,
@@ -1793,7 +1803,6 @@ function showResult(kind, title, html) {
 function scanCode(v, raw) {
   if (!INV) { showScan(v, 'Aucune vente ouverte', 'bad'); setResult("Importez d'abord un listing."); snd.unknown(); return; }
   ensureSid();
-  if ($('#ordRes')) $('#ordRes').hidden = true;
   const c = Formats.classify(v, { lookup: x => lookupRows(IDX, x), model: model(), session: sessionKey() || null });
   const read = 'Scan ' + raw.trim();
   if (c.kind === 'unknown') { scanUnknown(c, v, read); return; }
@@ -2697,12 +2706,34 @@ function ordCheck(r) {
   const bad = !!prev && (c.mode === 'asc' ? cur.n < prev.n : cur.n > prev.n);
   return { mode: c.mode, col: c.col, prev, cur, bad, oldRef: ref || null, key: ordKey(c) };
 }
+// Hors ordre : rien ne s'affiche sous le scan ; le lot s'ajoute en tête de la liste « Hors ordre » sur le côté
+let ordNewId = null;
 function ordShow(o, r) {
-  const box = $('#ordRes'); if (!box) return;
-  if (!o || !o.bad) { box.hidden = true; return; }
-  box.hidden = false;
-  box.innerHTML = `<b>⚠ Lot hors ordre — vérifier le classement physique.</b><span>Lot précédent : <b class="num">${esc(o.prev.t)}</b></span><span>Lot actuel : <b class="num">${esc(o.cur.t)}</b></span><span>Ordre attendu : ${o.mode === 'asc' ? 'croissant' : 'décroissant'}</span><span class="hint">Le lot est bien pointé.</span>`;
+  if (!o || !o.bad) return;
+  const a = ST.anomalies.filter(x => x.type === 'ordre' && x.row === r && x.st === 'signalee').pop();
+  ordNewId = a ? a.id : null; renderOrdSide();
   setTimeout(() => { const ls = $('#lastScan'); if (ls) { ls.classList.add('ord'); $('#lsState').textContent = ($('#lsState').textContent || '') + ' · hors ordre'; } }, 0);
+}
+function renderOrdSide() {
+  const box = $('#ordSide'); if (!box) return;
+  if (!INV) { box.hidden = true; return; }
+  const list = ST.anomalies.filter(a => a.type === 'ordre' && a.st === 'signalee').slice().reverse();
+  const mode = ordCfg().mode;
+  if (!list.length && mode === 'none') { box.hidden = true; return; }
+  box.hidden = false; box.classList.toggle('calm', !list.length);
+  const nums = a => { const m = String(a.res || '').match(/précédent (\S+) · lot actuel (\S+) · ordre attendu (\S+)/); return { p: a.op || (m && m[1]) || '?', c: a.oc || (m && m[2]) || a.n || '?', m: a.om || (m && (m[3] === 'croissant' ? 'asc' : 'desc')) || '' }; };
+  box.innerHTML = `<div class="osh"><b>⚠ Hors ordre (${list.length})</b>${list.length ? '<button type="button" class="linkbtn" id="osAll">Tout voir</button>' : ''}</div>
+    ${list.length ? `<div class="osl">${list.slice(0, 30).map(a => { const x = nums(a); return `<div class="osi ${a.id === ordNewId ? 'new' : ''}"><span><span class="osn">${esc(x.c)}</span> <span class="osp">après ${esc(x.p)}</span></span>
+      <small>${fmtT(a.t)}${x.m ? ' · ' + (x.m === 'asc' ? 'croissant' : 'décroissant') : ''}</small>
+      <button type="button" class="btn osok" data-os="${esc(a.id)}" title="Classement vérifié : retirer de la liste" aria-label="Classement du lot ${esc(x.c)} vérifié">✓</button></div>`; }).join('')}</div>`
+      : '<span class="hint">Aucun lot hors ordre. Les lots mal placés s\'afficheront ici, sans bloquer le pointage.</span>'}`;
+  box.querySelectorAll('[data-os]').forEach(b => b.onclick = () => {
+    const a = anoById(b.dataset.os); if (!a) return;
+    setAno(a, 'resolue', (a.res ? a.res + ' · ' : '') + 'classement vérifié');
+    persist({ ano: [a] }); refreshPending(); afterChange(false);
+    try { scanIn.focus({ preventScroll: true }); } catch (e) {}
+  });
+  if ($('#osAll')) $('#osAll').onclick = () => { anoFilter.st = 'signalee'; anoFilter.type = ''; openAnomalies(); };
 }
 function renderOrdBar() {
   const b = $('#ordBar'); if (!b) return;
@@ -2713,10 +2744,10 @@ function renderOrdBar() {
   b.innerHTML = `<label>Contrôle de l'ordre<select id="ordMode"><option value="none" ${c.mode === 'none' ? 'selected' : ''}>Sans contrôle</option><option value="asc" ${c.mode === 'asc' ? 'selected' : ''}>Ordre croissant</option><option value="desc" ${c.mode === 'desc' ? 'selected' : ''}>Ordre décroissant</option></select></label>
     <label>Numéro de référence<select id="ordCol" ${c.mode === 'none' ? 'disabled' : ''}>${cols.map(x => `<option value="${x.k}" ${x.k === c.col ? 'selected' : ''}>${esc(lab(x))}</option>`).join('')}</select></label>
     ${c.mode !== 'none' ? `<span class="ordref">${ref ? `Dernier lot de référence : <b class="num">${esc(ref.t)}</b> <button type="button" class="linkbtn" id="ordReset">Repartir de zéro</button>` : 'Le prochain lot pointé servira de référence.'}</span>` : ''}`;
-  const save = (k, v) => { settings.ord = settings.ord || {}; settings.ord[INV.id] = Object.assign(ordCfg(), { [k]: v }); setOrdRef(null); saveSettings(); renderOrdBar(); $('#ordRes').hidden = true; try { scanIn.focus({ preventScroll: true }); } catch (e) {} };
+  const save = (k, v) => { settings.ord = settings.ord || {}; settings.ord[INV.id] = Object.assign(ordCfg(), { [k]: v }); setOrdRef(null); saveSettings(); renderOrdBar(); renderOrdSide(); try { scanIn.focus({ preventScroll: true }); } catch (e) {} };
   $('#ordMode').onchange = e => save('mode', e.target.value);
   $('#ordCol').onchange = e => save('col', e.target.value);
-  if ($('#ordReset')) $('#ordReset').onclick = () => { setOrdRef(null); renderOrdBar(); $('#ordRes').hidden = true; };
+  if ($('#ordReset')) $('#ordReset').onclick = () => { setOrdRef(null); renderOrdBar(); };
 }
 
 
@@ -3064,7 +3095,7 @@ function renderStats() {
   $('#invMeta').textContent = INV ? `${INV.name}${INV.closed ? ' · clôturé' : ''}` : '';
   const nx = computeNext();
   $('#nextList').innerHTML = nx.length ? nx.map(r => `<span>${esc(DATA.lots[r])}</span>`).join('') : `<em class="hint">${INV ? (fmtVal ? 'Tout ce format est pointé.' : 'Tout est pointé.') : '—'}</em>`;
-  renderFmtDash(); renderSession(); renderRecent(); renderSaleBar(); renderOrdBar();
+  renderFmtDash(); renderSession(); renderRecent(); renderSaleBar(); renderOrdBar(); renderOrdSide();
 }
 function renderAno() {
   if (!INV) { $('#anoLog').innerHTML = '<div>Aucune anomalie.</div>'; $('#anoCount').textContent = ''; return; }
