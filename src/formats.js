@@ -62,8 +62,8 @@ const Formats = (function () {
   /* Anomalies : st = ouverte | attente | corrigee | conservee | resolue | annulee (absent = ancienne note, « info ») */
   const OPEN = new Set(['ouverte', 'attente']);
   const isOpen = a => !!a && OPEN.has(a.st);
-  const ST_LABEL = { ouverte: 'Ouverte', attente: 'En attente', corrigee: 'Corrigée', conservee: 'Format d\'origine conservé', resolue: 'Résolue', annulee: 'Annulée' };
-  const TYPE_LABEL = { format: 'Format différent du listing', inconnu: 'Lot inconnu', conflit: 'Identifiants contradictoires', doublon: 'Lot déjà pointé', 'absent-listing': 'Absent du nouveau listing', ambigu: 'Numéro ambigu', 'autre-vente': 'Lot d\'une autre vente' };
+  const ST_LABEL = { ouverte: 'Ouverte', attente: 'En attente', corrigee: 'Corrigée', conservee: 'Format d\'origine conservé', resolue: 'Résolue', annulee: 'Annulée', signalee: 'Signalé (informatif)' };
+  const TYPE_LABEL = { format: 'Format différent du listing', inconnu: 'Lot inconnu', conflit: 'Identifiants contradictoires', doublon: 'Lot déjà pointé', 'absent-listing': 'Absent du nouveau listing', ambigu: 'Numéro ambigu', 'autre-vente': 'Lot d\'une autre vente', ordre: 'Lot hors ordre' };
 
   /* Classement d'un scan. ids = numéros lus ; lookup(text) -> { found: [{part, rows}] } (index de la vente active).
      Retour : kind = unknown | conflict | ambiguous | already | mismatch | ok, avec les lignes et les formats. */

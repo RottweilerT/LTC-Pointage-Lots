@@ -9,10 +9,11 @@ function guessQtyCol() {
 }
 const origFmt = r => fmtCol >= 0 ? (String(DATA.rows[r][fmtCol] ?? '').trim() || '(vide)') : '';
 const qtyRow = r => qtyCol >= 0 ? Formats.qtyOf(DATA.rows[r][qtyCol]) : 1;
-let pendingRows = new Set(), verifyRows = new Set();
+let pendingRows = new Set(), verifyRows = new Set(), ordRows = new Set();
 function refreshPending() {
-  pendingRows = new Set(); verifyRows = new Set();
+  pendingRows = new Set(); verifyRows = new Set(); ordRows = new Set();
   if (!ST) return;
+  for (const a of ST.anomalies) if (a.type === 'ordre' && a.st === 'signalee' && a.row != null) ordRows.add(a.row);
   for (const a of ST.anomalies) if (a.st === 'attente' && a.row != null) {
     if (!ST.status[a.row]) pendingRows.add(a.row);
     if (a.type === 'format') verifyRows.add(a.row);   // format constaté différent, pas encore confirmé
@@ -44,7 +45,8 @@ const snd = {
   ok: () => tone(880, .06),
   mismatch: () => { tone(660, .1); setTimeout(() => tone(990, .14), 120); },
   already: () => tone(520, .12),
-  unknown: () => { tone(330, .15); setTimeout(() => tone(260, .2), 160); }
+  unknown: () => { tone(330, .15); setTimeout(() => tone(260, .2), 160); },
+  order: () => { tone(700, .07); setTimeout(() => tone(560, .09), 90); }
 };
 
 /* ---------- Séance de pointage par format ---------- */
@@ -131,13 +133,19 @@ function scanApply(r, o) {
   if (changed) { ST.status[r] = 1; ST.time[r] = now; }
   const fs = o.fs || opLbl(r);
   if (o.ano) o.ano.fk = o.ano.fk || ko;
+  const ord = changed && !o.dec && /^Scan /.test(o.read || '') ? ordCheck(r) : null;
+  let ordAno = null;
+  if (ord && ord.bad) ordAno = anoBase('ordre', r, { st: 'signalee', cmd: o.read, res: `Lot précédent ${ord.prev.t} · lot actuel ${ord.cur.t} · ordre attendu ${ord.mode === 'asc' ? 'croissant' : 'décroissant'}` });
   const h = addHist({ kind: 'check', cmd: o.read || 'Scan', label: `${lotLabel(r)} (scan)`, rows: changed ? [r] : [], prevS: changed ? prevS : [], prevT: changed ? prevT : [], fp, fn,
-    sc: Object.assign({ r, l: lotLabel(r), fo: origFmt(r), fs, ko, st: o.scanSt || 'Validé' }, o.dec ? { dec: 1 } : {}), ano: o.ano ? o.ano.id : null,
+    sc: Object.assign({ r, l: lotLabel(r), fo: origFmt(r), fs, ko, st: o.scanSt || 'Validé' }, o.dec ? { dec: 1 } : {},
+      ord ? { or: { p: ord.prev ? ord.prev.t : '', c: ord.cur.t, m: ord.mode, bad: ord.bad ? 1 : 0, pr: ord.oldRef }, oa: ordAno ? ordAno.id : undefined } : {}), ano: o.ano ? o.ano.id : null,
     result: `${o.scanSt || 'Validé'}${fmtCol >= 0 ? ' · ' + fs : ''}` });
   if (changed) { lastRow = r; ST.lastRow = r; }
+  if (ord) setOrdRef({ key: ord.key, n: ord.cur.n, t: ord.cur.t, h: h.id });
   flashRows = new Set([r]);
-  persist({ rows: changed ? [r] : [], fmt: fmtRows, hist: [h], ano: o.ano ? [o.ano] : [] });
+  persist({ rows: changed ? [r] : [], fmt: fmtRows, hist: [h], ano: [...(o.ano ? [o.ano] : []), ...(ordAno ? [ordAno] : [])] });
   afterChange(true);
+  if (ord) { ordShow(ord, r); renderOrdBar(); if (ord.bad) setTimeout(() => snd.order(), 140); }
 }
 function showResult(kind, title, html) {
   const box = $('#scanRes');
@@ -149,6 +157,7 @@ function showResult(kind, title, html) {
 function scanCode(v, raw) {
   if (!INV) { showScan(v, 'Aucune vente ouverte', 'bad'); setResult("Importez d'abord un listing."); snd.unknown(); return; }
   ensureSid();
+  if ($('#ordRes')) $('#ordRes').hidden = true;
   const c = Formats.classify(v, { lookup: x => lookupRows(IDX, x), model: model(), session: sessionKey() || null });
   const read = 'Scan ' + raw.trim();
   if (c.kind === 'unknown') { scanUnknown(c, v, read); return; }
@@ -391,7 +400,7 @@ function openAnomalies() {
     <h3>Anomalies de pointage — ${esc(INV ? INV.name : '')}</h3>
     <div class="grid3">
       <label>Type<select id="afType"><option value="">Tous</option>${types.map(t => `<option ${t === anoFilter.type ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
-      <label>Statut<select id="afSt">${[['open', 'Ouvertes et en attente'], ['attente', 'En attente'], ['closed', 'Traitées'], ['', 'Toutes']].map(([v, l]) => `<option value="${v}" ${v === anoFilter.st ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label>Statut<select id="afSt">${[['open', 'Ouvertes et en attente'], ['attente', 'En attente'], ['signalee', 'Informatives (ordre des lots)'], ['closed', 'Traitées'], ['', 'Toutes']].map(([v, l]) => `<option value="${v}" ${v === anoFilter.st ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label>Format<select id="afFmt"><option value="">Tous</option>${fmtStatsCache.map(s => `<option value="${esc(s.key)}" ${s.key === anoFilter.fmt ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}</select></label>
     </div>
     <div class="anotable"><table><thead><tr><th>Date</th><th>Type</th><th>${esc(INV ? INV.columns[INV.lotCol] : 'N°')}</th><th>${esc(INV && INV.altCol != null && INV.altCol >= 0 ? INV.columns[INV.altCol] : '2e n°')}</th><th>Format d'origine</th><th>Format constaté</th><th>Statut</th><th>Détail</th><th></th></tr></thead>
@@ -428,8 +437,8 @@ function renderRecent() {
   const box = $('#recentLog'); if (!box) return;
   const list = HIST.filter(h => h.sc).slice(-14).reverse();
   box.innerHTML = list.length ? `<table><thead><tr><th>Lot</th>${fmtCol >= 0 ? '<th>Format listing</th><th>Constaté</th>' : ''}<th>Statut</th></tr></thead><tbody>${list.map(h => `
-    <tr class="${h.undone ? 'u' : ''} ${(/étiquette|Alerte|Reporté|Autre vente/.test(h.sc.st) ? 'w' : ({ 'Validé': 'ok', 'Corrigé': 'ok', 'Format conservé': 'w', 'En attente': 'w', 'Déjà pointé': 'b', 'Inconnu': 'e', 'Scan annulé': '' })[h.sc.st]) || ''}">
-      <td class="num" title="${fmtT(h.t)}">${esc(h.sc.l)}</td>${fmtCol >= 0 ? `<td>${esc(h.sc.fo || '')}</td><td>${esc(h.sc.fs || '')}</td>` : ''}<td>${esc(h.undone ? 'Annulé' : h.sc.st)}</td></tr>`).join('')}</tbody></table>` : '<div class="hint">Aucun scan pour le moment.</div>';
+    <tr class="${h.undone ? 'u' : ''} ${(/étiquette|Alerte|Reporté|Autre vente/.test(h.sc.st) || (h.sc.or && h.sc.or.bad) ? 'w' : ({ 'Validé': 'ok', 'Corrigé': 'ok', 'Format conservé': 'w', 'En attente': 'w', 'Déjà pointé': 'b', 'Inconnu': 'e', 'Scan annulé': '' })[h.sc.st]) || ''}">
+      <td class="num" title="${fmtT(h.t)}">${esc(h.sc.l)}</td>${fmtCol >= 0 ? `<td>${esc(h.sc.fo || '')}</td><td>${esc(h.sc.fs || '')}</td>` : ''}<td>${esc(h.undone ? 'Annulé' : h.sc.st)}${h.sc.or && h.sc.or.bad && !h.undone ? ' · hors ordre' : ''}</td></tr>`).join('')}</tbody></table>` : '<div class="hint">Aucun scan pour le moment.</div>';
 }
 
 /* ---------- Lecture par la caméra (téléphone / tablette compatibles) ---------- */
@@ -1022,4 +1031,54 @@ function exportAnos(list) {
   const fit = head.map((_, i) => Math.min(45, Math.max(8, ...rows.slice(0, 101).map(r => String(r[i] ?? '').length + 2))));
   const blob = XlsxWriter.build([{ name: 'Anomalies', rows, styles: rows.map((x, i) => i ? (/Ouverte|attente/.test(x[8]) ? 4 : 0) : 1), widths: fit }]);
   downloadBlob(blob, `anomalies_${INV.name.replace(/[^\w\-]+/g, '_')}_${todayStr()}.xlsx`);
+}
+
+/* ===================== Contrôle de l'ordre physique des lots (informatif, jamais bloquant) =====================
+   Réglages par vente, sur l'appareil : mode (sans / croissant / décroissant) et numéro de référence (n° de lot ou 2e n°).
+   À chaque lot NOUVELLEMENT pointé par un scan, son numéro (comparé en nombre) est comparé au lot pointé juste avant.
+   Hors ordre : le lot reste pointé, un avertissement orange s'affiche et une anomalie informative est notée.
+   La référence repart de zéro à chaque nouvelle séance, changement de format, de vente ou de réglage.           */
+function ordCols() {
+  if (!INV) return [];
+  const digits = get => { const c = {}; for (let r = 0; r < DATA.lots.length && r < 400; r++) { const s = get(r); if (/^\d+$/.test(s)) c[s.length] = (c[s.length] || 0) + 1; } const k = Object.keys(c).sort((a, b) => c[b] - c[a])[0]; return k ? +k : 0; };
+  const out = [{ k: 'lot', name: INV.columns[INV.lotCol] || 'N° de lot', d: digits(r => String(DATA.lots[r]).trim()) }];
+  if (INV.altCol != null && INV.altCol >= 0) out.push({ k: 'alt', name: INV.columns[INV.altCol] || '2e numéro', d: digits(r => altOf(r)) });
+  return out;
+}
+function ordCfg() {
+  const c = INV ? (settings.ord || {})[INV.id] || {} : {}, cols = ordCols();
+  return { mode: c.mode || 'none', col: cols.some(x => x.k === c.col) ? c.col : 'lot' };
+}
+const ordKey = c => [INV.id, currentSid(), fmtVal, c.mode, c.col].join('|');
+function ordRef() { const x = INV ? (settings.ordRef || {})[INV.id] : null; return x && x.key === ordKey(ordCfg()) ? x : null; }
+function setOrdRef(v) { settings.ordRef = settings.ordRef || {}; if (v) settings.ordRef[INV.id] = v; else delete settings.ordRef[INV.id]; saveSettings(); }
+function ordNum(r, col) { const s = (col === 'alt' ? altOf(r) : String(DATA.lots[r] ?? '')).trim(); return /^\d+$/.test(s) ? { n: Number(s), t: s } : null; }
+// Contrôle d'un lot qui vient d'être pointé : renvoie le résultat (ou null si pas de contrôle)
+function ordCheck(r) {
+  const c = ordCfg(); if (c.mode === 'none') return null;
+  const cur = ordNum(r, c.col); if (!cur) return null;
+  const ref = ordRef(), prev = ref ? { n: ref.n, t: ref.t } : null;
+  const bad = !!prev && (c.mode === 'asc' ? cur.n < prev.n : cur.n > prev.n);
+  return { mode: c.mode, col: c.col, prev, cur, bad, oldRef: ref || null, key: ordKey(c) };
+}
+function ordShow(o, r) {
+  const box = $('#ordRes'); if (!box) return;
+  if (!o || !o.bad) { box.hidden = true; return; }
+  box.hidden = false;
+  box.innerHTML = `<b>⚠ Lot hors ordre — vérifier le classement physique.</b><span>Lot précédent : <b class="num">${esc(o.prev.t)}</b></span><span>Lot actuel : <b class="num">${esc(o.cur.t)}</b></span><span>Ordre attendu : ${o.mode === 'asc' ? 'croissant' : 'décroissant'}</span><span class="hint">Le lot est bien pointé.</span>`;
+  setTimeout(() => { const ls = $('#lastScan'); if (ls) { ls.classList.add('ord'); $('#lsState').textContent = ($('#lsState').textContent || '') + ' · hors ordre'; } }, 0);
+}
+function renderOrdBar() {
+  const b = $('#ordBar'); if (!b) return;
+  if (!INV) { b.hidden = true; return; }
+  const c = ordCfg(), cols = ordCols(), ref = c.mode !== 'none' ? ordRef() : null;
+  const lab = x => `${x.d ? x.d + ' chiffres' : 'N°'} · ${x.name}`;
+  b.hidden = false;
+  b.innerHTML = `<label>Contrôle de l'ordre<select id="ordMode"><option value="none" ${c.mode === 'none' ? 'selected' : ''}>Sans contrôle</option><option value="asc" ${c.mode === 'asc' ? 'selected' : ''}>Ordre croissant</option><option value="desc" ${c.mode === 'desc' ? 'selected' : ''}>Ordre décroissant</option></select></label>
+    <label>Numéro de référence<select id="ordCol" ${c.mode === 'none' ? 'disabled' : ''}>${cols.map(x => `<option value="${x.k}" ${x.k === c.col ? 'selected' : ''}>${esc(lab(x))}</option>`).join('')}</select></label>
+    ${c.mode !== 'none' ? `<span class="ordref">${ref ? `Dernier lot de référence : <b class="num">${esc(ref.t)}</b> <button type="button" class="linkbtn" id="ordReset">Repartir de zéro</button>` : 'Le prochain lot pointé servira de référence.'}</span>` : ''}`;
+  const save = (k, v) => { settings.ord = settings.ord || {}; settings.ord[INV.id] = Object.assign(ordCfg(), { [k]: v }); setOrdRef(null); saveSettings(); renderOrdBar(); $('#ordRes').hidden = true; try { scanIn.focus({ preventScroll: true }); } catch (e) {} };
+  $('#ordMode').onchange = e => save('mode', e.target.value);
+  $('#ordCol').onchange = e => save('col', e.target.value);
+  if ($('#ordReset')) $('#ordReset').onclick = () => { setOrdRef(null); renderOrdBar(); $('#ordRes').hidden = true; };
 }

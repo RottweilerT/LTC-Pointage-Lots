@@ -56,6 +56,13 @@ Appli web d'inventaire : on importe la liste Excel des lots attendus, puis on po
 - **Numéro exact** : l'écriture scannée est cherchée telle quelle (zéros initiaux compris) ; la même valeur écrite autrement n'est utilisée que si aucune écriture exacte n'existe, et c'est signalé. Si la vente en cours ne contient le numéro qu'avec une autre écriture alors qu'une autre vente le contient tel quel, rien n'est pointé. Les ventes sont reconnues par leur colonne de n° de lot et leur colonne « 2e numéro » choisies à l'import.
 - **Anomalies** : filtre par type (dont les catégories ci-dessus) et « Exporter Excel » de la liste affichée (vente correspondante, réf., date, antérieure / à venir, désignation).
 
+### Contrôle de l'ordre des lots
+
+- Au-dessus de la case de scan : **Contrôle de l'ordre** (sans contrôle, ordre croissant, ordre décroissant) et **Numéro de référence** (le n° de lot ou le 2e numéro, affichés avec leur nombre de chiffres, ex. « 5 chiffres · lot_number », « 6 chiffres · idlot »). Réglages gardés par vente sur l'appareil, combinables avec les séances par format.
+- À chaque lot **nouvellement pointé par un scan**, son numéro (comparé en nombre) est comparé au lot pointé juste avant ; les sauts sont normaux. Le premier lot sert de référence ; la référence repart de zéro à chaque nouvelle séance, changement de format ou de réglage, ou avec « Repartir de zéro ».
+- Hors ordre : **le lot reste pointé** (compteurs à jour), bandeau orange en pointillés « Lot hors ordre — vérifier le classement physique » (lot précédent, lot actuel, ordre attendu), sans rien à valider : le scan suivant l'efface. Le statut « Présent » du lot est marqué ⚠ dans le tableau et une anomalie **informative** « Lot hors ordre » est notée (filtre « Informatives » ; elle ne compte pas dans les anomalies ouvertes). Annuler le pointage annule aussi l'avertissement et remet la référence précédente.
+- Doublons, lots inconnus, lots d'une autre vente et décisions prises depuis les listes ne sont pas comparés. L'ordre des lots dans la base n'est jamais modifié.
+
 ### Saisies au clavier possibles
 
 | Exemple | Effet |

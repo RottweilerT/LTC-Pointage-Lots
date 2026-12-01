@@ -198,6 +198,15 @@ body.nosale .main { grid-template-columns: 1fr }
 .scanres.warn { border-color: var(--warn); background: var(--warn-soft) } .scanres.warn .srt { color: var(--warn) }
 .scanres.bad { border-color: var(--bad); background: var(--bad-soft) } .scanres.bad .srt { color: var(--bad) }
 .scanres.dup { border-color: var(--accent); background: var(--accent-soft) } .scanres.dup .srt { color: var(--accent) }
+.ordbar { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: flex-end; margin-bottom: 8px; font-size: 13px }
+.ordbar label { display: flex; flex-direction: column; justify-content: flex-end; gap: 3px; color: var(--muted) } .ordbar select { border: 1px solid var(--line); border-radius: var(--r); padding: 6px 8px; background: var(--surface-2); min-height: 38px; color: var(--ink); font: inherit }
+.ordbar .ordref { color: var(--muted); padding-bottom: 9px } .ordbar .ordref b { color: var(--ink) }
+.ordres { display: flex; flex-wrap: wrap; gap: 2px 16px; align-items: baseline; border: 2px dashed var(--warn); background: var(--warn-soft); color: var(--ink); border-radius: 10px; padding: 8px 12px; font-size: 14px; margin-top: 6px }
+.ordres > b:first-child { color: var(--warn); width: 100% } .ordres .hint { margin-left: auto }
+.lastscan.ord { box-shadow: inset 0 0 0 2px var(--warn) }
+.st.s1.ord { box-shadow: 0 0 0 2px var(--warn) } .st.s1.ord::after { content: " ⚠"; }
+.stp.signalee { background: var(--warn-soft); color: var(--warn) }
+@media (max-width: 640px) { .ordbar label { flex: 1 1 140px } .ordbar select { width: 100% } .ordres .hint { margin-left: 0 } }
 .lastscan.unk { background: var(--bad-soft) } .lastscan.unk .lss { color: var(--bad) }
 /* vente en cours + lots d'autres ventes */
 .salebar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px 16px; align-items: center; padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); border: 1px solid var(--accent); margin-bottom: 10px }
@@ -406,6 +415,7 @@ kbd { font: 600 13px var(--f-num); border: 1px solid var(--line); border-bottom-
     <form class="scanform" id="scanForm">
       <div class="salebar" id="saleBar" hidden aria-live="polite"></div>
       <div class="sessbar" id="sessBar" hidden></div>
+      <div class="ordbar" id="ordBar" hidden></div>
       <div class="scanhead"><label for="scanInput" class="scanlbl" id="scanTitle">Saisie manuelle / scanner</label>
         <button type="button" class="linkbtn bipbtn" id="bBip"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>Volume bip scanner</button></div>
       <div class="field">
@@ -415,6 +425,7 @@ kbd { font: 600 13px var(--f-num); border: 1px solid var(--line); border-bottom-
       </div>
       <div class="hint">Scannez ou tapez un n° de lot : il est pointé tout de suite. Plage : « 20000 à 20050 sauf 20025 ».</div>
       <div class="scanres" id="scanRes" hidden aria-live="polite"></div>
+      <div class="ordres" id="ordRes" hidden aria-live="polite"></div>
     </form>
     <div class="lastscan" id="lastScan" aria-live="polite"><span class="lsk">Dernier pointage</span><span class="lsv num" id="lsNum">—</span><span class="lss" id="lsState">Prêt</span></div>
     <div class="scanfoot">
@@ -641,6 +652,8 @@ function undoEntry(h) {
   const lblRows = h.kind === 'label' ? [h.lr] : [];
   if (h.kind === 'label') setLblRow(h.lr, h.lp);
   const anos = []; let ap = null;
+  if (h.sc && h.sc.oa) { const oa = anoById(h.sc.oa); if (oa && oa.st === 'signalee') { setAno(oa, 'annulee', 'Pointage annulé'); anos.push(oa); } }
+  if (h.sc && h.sc.or) { const cur = (settings.ordRef || {})[INV.id]; if (cur && cur.h === h.id) setOrdRef(h.sc.or.pr || null); }
   if (h.ano) { const a = anoById(h.ano); if (a) { ap = { st: a.st, res: a.res || '' }; setAno(a, 'annulee', 'Décision annulée'); anos.push(a); } }
   h.undone = true;
   const u = addHist({ kind: 'undo', cmd: 'Annuler', label: `Annulation : ${h.label}`, rows: [], ref: h.id, ap, result: h.rows.length ? `${h.rows.length} lot(s) remis dans leur état précédent` : 'Décision annulée' });
@@ -880,7 +893,7 @@ function renderRows() {
     const lbl = s ? 'Présent' : pend ? 'En attente' : miss ? 'Manquant' : 'Non pointé';
     const cell = c => c.k === 'lot' ? `<span class="lot">${esc(DATA.lots[r])}${IDX.dupRows.has(r) ? '<span class="dupb">DOUBLON</span>' : ''}</span>`
       : c.k === 'alt' ? `<span class="alt">${esc(DATA.rows[r][c.i])}</span>`
-      : c.k === 'st' ? `<button class="st ${s ? 's1' : ''} ${pend ? 'pend' : ''} ${miss && !pend ? 'miss' : ''}" data-r="${r}" aria-label="${lbl} — toucher pour ${s ? 'dépointer' : 'pointer'} le lot ${esc(DATA.lots[r])}">${lbl}</button>`
+      : c.k === 'st' ? `<button class="st ${s ? 's1' : ''} ${s && ordRows.has(r) ? 'ord' : ''} ${pend ? 'pend' : ''} ${miss && !pend ? 'miss' : ''}" data-r="${r}" ${s && ordRows.has(r) ? 'title="Pointé, mais scanné hors ordre : vérifier son classement"' : ''} aria-label="${lbl}${s && ordRows.has(r) ? ', scanné hors ordre' : ''} — toucher pour ${s ? 'dépointer' : 'pointer'} le lot ${esc(DATA.lots[r])}">${lbl}</button>`
       : c.k === 'tm' ? `<span class="tm">${fmtT(ST.time[r])}</span>`
       : c.i === fmtCol ? `<span class="ex"><button type="button" class="fmtcell" data-lot="${r}" title="Fiche du lot : format, historique, correction">${esc(opLbl(r))}${ST.fmt[r] != null ? `<s>${esc(origFmt(r))}</s>` : ''}</button></span>`
       : `<span class="ex" title="${esc(DATA.rows[r][c.i])}">${esc(DATA.rows[r][c.i])}</span>`;
@@ -923,7 +936,7 @@ function renderStats() {
   $('#invMeta').textContent = INV ? `${INV.name}${INV.closed ? ' · clôturé' : ''}` : '';
   const nx = computeNext();
   $('#nextList').innerHTML = nx.length ? nx.map(r => `<span>${esc(DATA.lots[r])}</span>`).join('') : `<em class="hint">${INV ? (fmtVal ? 'Tout ce format est pointé.' : 'Tout est pointé.') : '—'}</em>`;
-  renderFmtDash(); renderSession(); renderRecent(); renderSaleBar();
+  renderFmtDash(); renderSession(); renderRecent(); renderSaleBar(); renderOrdBar();
 }
 function renderAno() {
   if (!INV) { $('#anoLog').innerHTML = '<div>Aucune anomalie.</div>'; $('#anoCount').textContent = ''; return; }
