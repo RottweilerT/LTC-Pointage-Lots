@@ -989,10 +989,27 @@ function renderSaleBar() {
   b.hidden = false;
   b.innerHTML = `<div class="sbid"><span class="sbk">Vente en cours<span class="sbl"> de pointage</span></span>
       <b class="sbn">${esc(INV.name)}</b>
-      <span class="sbm">${INV.ref ? `<span>Réf. <b>${esc(INV.ref)}</b></span>` : ''}<span>${INV.date ? esc(fmtDate(INV.date)) : 'Date non renseignée'}</span>${INV.date ? `<span class="xw ${when}">${Formats.WHEN_LABEL[when]}</span>` : ''}${INV.closed ? '<span class="xw cl">Clôturée</span>' : ''}</span></div>
+      <span class="sbm">${INV.ref ? `<span>Réf. <b>${esc(INV.ref)}</b></span>` : ''}<button type="button" class="sbdate ${INV.date ? '' : 'nodate'}" id="sbDate" title="${INV.date ? 'Changer la date de la vente' : 'Renseigner la date de la vente'}">${INV.date ? esc(fmtDate(INV.date)) : 'Date non renseignée · <u>Renseigner</u>'} <span aria-hidden="true">✎</span></button>${INV.date ? `<span class="xw ${when}">${Formats.WHEN_LABEL[when]}</span>` : ''}${INV.closed ? '<span class="xw cl">Clôturée</span>' : ''}</span></div>
     <div class="sbnums"><span><b class="num">${total.toLocaleString('fr-FR')}</b> lots</span><span class="ok"><b class="num">${done.toLocaleString('fr-FR')}</b> pointés</span><span><b class="num">${(total - done).toLocaleString('fr-FR')}</b> restants</span><span><b class="num">${pct.toLocaleString('fr-FR')} %</b></span><span class="${open ? 'w' : ''}"><b class="num">${open}</b> anomalie${open > 1 ? 's' : ''}</span></div>
     <button type="button" class="btn sbchg" id="sbChange">Changer de vente</button>`;
   $('#sbChange').onclick = pickSale;
+  $('#sbDate').onclick = editSaleDate;
+}
+/* Date de la vente renseignée directement depuis le bandeau (même enregistrement que « Gérer les ventes → Modifier ») */
+function editSaleDate() {
+  if (!INV) return;
+  const v = invList.find(x => x.id === INV.id) || INV;
+  modal(`<h3>Date de la vente</h3>
+    <p class="hint">${esc(v.name)}${v.ref ? ' · réf. ' + esc(v.ref) : ''}</p>
+    <div class="grid2"><label>Date de la vente<input id="sdDate" type="date" value="${esc(v.date || '')}"></label></div>
+    <p class="hint">La date sert à dire si un lot trouvé dans cette vente vient d'une vente antérieure ou à venir.</p>
+    <div class="mrow">${v.date ? '<button class="btn" id="sdClear">Effacer la date</button>' : ''}<button class="btn" id="sdCancel">Annuler</button><button class="btn primary" id="sdOk">Enregistrer</button></div>`);
+  const inp = $('#sdDate'); setTimeout(() => { try { inp.focus(); } catch (e) {} }, 50);
+  $('#sdCancel').onclick = () => closeModal();
+  const save = async date => { closeModal(); await saveSaleMeta(v, { date }); toast(date ? 'Date enregistrée : ' + fmtDate(date) : 'Date effacée'); };
+  $('#sdOk').onclick = () => { const d = inp.value; if (!d) { toast('Choisissez une date.'); return; } save(d); };
+  if ($('#sdClear')) $('#sdClear').onclick = () => save('');
+  inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('#sdOk').click(); } };
 }
 function pickSale() {
   const list = invList.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.created - a.created);
